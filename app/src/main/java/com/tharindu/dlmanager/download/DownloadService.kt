@@ -95,6 +95,7 @@ class DownloadService : Service() {
                     mutex.withLock {
                         jobs.remove(next.id, job)
                         speeds.update { it - next.id }
+                        history.update { it - next.id }
                         pump()
                     }
                 }
@@ -135,7 +136,9 @@ class DownloadService : Service() {
                     while (true) {
                         delay(1_000)
                         val done = segments.sumOf { it.done }
-                        speeds.update { it + (id to (done - last).coerceAtLeast(0)) }
+                        val rate = (done - last).coerceAtLeast(0)
+                        speeds.update { it + (id to rate) }
+                        history.update { it + (id to (it[id].orEmpty() + rate).takeLast(60)) }
                         last = done
                         dao.progress(id, done, Segment.encode(segments))
                         foreground()
@@ -205,6 +208,7 @@ class DownloadService : Service() {
     override fun onDestroy() {
         if (wakeLock.isHeld) wakeLock.release()
         speeds.value = emptyMap()
+        history.value = emptyMap()
         scope.cancel()
         super.onDestroy()
     }
@@ -223,6 +227,9 @@ class DownloadService : Service() {
 
         /** Bytes per second for each running download. */
         val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+        /** Recent speeds for each running download, one per second. */
+        val history = MutableStateFlow<Map<Long, List<Long>>>(emptyMap())
 
         fun send(context: Context, action: String, id: Long = -1, deleteFile: Boolean = false) {
             val intent = Intent(context, DownloadService::class.java)

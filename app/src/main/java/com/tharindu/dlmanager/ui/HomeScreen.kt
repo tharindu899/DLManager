@@ -8,12 +8,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.content.ContextCompat
@@ -38,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -91,6 +88,9 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Download?>(null) }
+    var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val history by DownloadService.history.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
     val soon = { Toast.makeText(context, "Coming in a later part", Toast.LENGTH_SHORT).show() }
     val visible = items.filter { filter.matches(it.status) }
 
@@ -104,6 +104,15 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
     }
 
+    val act = { item: Download ->
+        when (item.status) {
+            Status.DONE -> item.savedUri?.let { Storage.open(context, it, item.fileName) }
+            Status.ACTIVE, Status.QUEUED -> DownloadService.send(context, DownloadService.ACTION_PAUSE, item.id)
+            else -> DownloadService.send(context, DownloadService.ACTION_RESUME, item.id)
+        }
+        Unit
+    }
+
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
             addUrl = sharedUrl
@@ -111,65 +120,71 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = Ground,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    val clip = context.getSystemService(ClipboardManager::class.java)
-                        .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
-                    addUrl = if (clip.startsWith("http")) clip else ""
-                },
-                containerColor = Lime, contentColor = OnLime
-            ) { Icon(Icons.Filled.Add, contentDescription = "Add download") }
-        }
-    ) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner)) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Downloads", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                if (speeds.isNotEmpty()) {
-                    Text("↓ ${formatBytes(speeds.values.sum())}/s", color = Lime, fontSize = 13.sp)
-                }
-                IconButton(onClick = soon) { Icon(Icons.Outlined.Language, "Browser") }
-                IconButton(onClick = soon) { Icon(Icons.Outlined.Tune, "Settings") }
+    val detail = items.firstOrNull { it.id == detailId }
+    if (detail != null) {
+        DetailScreen(
+            item = detail,
+            speed = speeds[detail.id] ?: 0,
+            history = history[detail.id].orEmpty(),
+            onBack = { detailId = null },
+            onAction = { act(detail) },
+            onDelete = { deleting = detail }
+        )
+    } else {
+        Scaffold(
+            containerColor = Ground,
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = {
+                        val clip = context.getSystemService(ClipboardManager::class.java)
+                            .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                        addUrl = if (clip.startsWith("http")) clip else ""
+                    },
+                    containerColor = Lime, contentColor = OnLime
+                ) { Icon(Icons.Filled.Add, contentDescription = "Add download") }
             }
-            Row(
-                Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Filter.entries.forEach { f ->
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = { filter = f },
-                        label = { Text("${f.label} ${items.count { f.matches(it.status) }}") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Lime, selectedLabelColor = OnLime
+        ) { inner ->
+            Column(Modifier.fillMaxSize().padding(inner)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Downloads", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    if (speeds.isNotEmpty()) {
+                        Text("↓ ${formatBytes(speeds.values.sum())}/s", color = Lime, fontSize = 13.sp)
+                    }
+                    IconButton(onClick = soon) { Icon(Icons.Outlined.Language, "Browser") }
+                    IconButton(onClick = soon) { Icon(Icons.Outlined.Tune, "Settings") }
+                }
+                Row(
+                    Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Filter.entries.forEach { f ->
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text("${f.label} ${items.count { f.matches(it.status) }}") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Lime, selectedLabelColor = OnLime
+                            )
                         )
-                    )
+                    }
                 }
-            }
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visible, key = { it.id }) { item ->
-                    DownloadRow(
-                        item = item,
-                        speed = speeds[item.id] ?: 0,
-                        onOpen = { item.savedUri?.let { Storage.open(context, it, item.fileName) } },
-                        onDelete = { deleting = item },
-                        onAction = {
-                            when (item.status) {
-                                Status.DONE -> item.savedUri?.let { Storage.open(context, it, item.fileName) }
-                                Status.ACTIVE, Status.QUEUED ->
-                                    DownloadService.send(context, DownloadService.ACTION_PAUSE, item.id)
-                                else -> DownloadService.send(context, DownloadService.ACTION_RESUME, item.id)
-                            }
-                        }
-                    )
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(visible, key = { it.id }) { item ->
+                        DownloadRow(
+                            item = item,
+                            speed = speeds[item.id] ?: 0,
+                            onOpen = { detailId = item.id },
+                            onDelete = { deleting = item },
+                            onAction = { act(item) }
+                        )
+                    }
                 }
             }
         }
@@ -185,34 +200,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         }
     }
 
-    deleting?.let { item ->
-        var deleteFile by remember(item.id) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete download?") },
-            text = {
-                Column {
-                    Text(item.fileName, color = Muted)
-                    if (item.status == Status.DONE) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { deleteFile = !deleteFile },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(deleteFile, { deleteFile = it })
-                            Text("Also delete the file")
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    DownloadService.send(context, DownloadService.ACTION_REMOVE, item.id, deleteFile)
-                    deleting = null
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
-        )
-    }
+    deleting?.let { item -> DeleteDialog(item) { deleting = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
