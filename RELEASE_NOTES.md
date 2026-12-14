@@ -1,7 +1,9 @@
 # 🚀 What's new in this update
 
 ## ✨ New
-- Browser bookmarks: tap the star to save a page, open them from the bookmarks button.
+- Browser bookmarks: tap the star to save a page, open them from the ⋮ menu.
+- **Add to home screen**: open a website like an app, full screen. Downloads still go to DL Manager.
+- Full screen video in the browser.
 
 ## 🛠️ Fixed
 - "Server error 404" on download links that only work inside a web app (`/__dl/` links).

@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tharindu.dlmanager.data.AppDatabase
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.download.DownloadService
+import com.tharindu.dlmanager.download.addDownload
 import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatTime
@@ -245,18 +246,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     addUrl?.let { initial ->
         AddSheet(initial, addHeaders, onDismiss = { addUrl = null }) { url, name, threads, headers, scheduled ->
             addUrl = null
-            scope.launch {
-                val now = !scheduled || Scheduler.inWindow(prefs)
-                dao.insert(
-                    Download(
-                        url = url, fileName = name, threads = threads, headers = headers,
-                        scheduled = scheduled, status = if (now) Status.QUEUED else Status.PAUSED
-                    )
-                )
-                if (now) DownloadService.send(context, DownloadService.ACTION_SYNC)
-                Scheduler.apply(context)
-                if (browsing) Toast.makeText(context, "Added to downloads", Toast.LENGTH_SHORT).show()
-            }
+            scope.launch { addDownload(context, url, name, threads, headers, scheduled) }
         }
     }
 

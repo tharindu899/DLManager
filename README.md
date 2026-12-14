@@ -21,6 +21,7 @@
 | 🔔 **Background** | Foreground service with a progress notification |
 | 📊 **Live details** | Speed graph, time left and per-thread bars |
 | 🌐 **Built-in browser** | Bookmarks, and finds video and audio files on a page |
+| 📱 **Web apps** | Add a website to your home screen and use it like an app |
 | 🔗 **Quick add** | + button, share menu or copied link |
 | 📶 **Network control** | Speed limit, Wi-Fi only, auto resume |
 | 🕒 **Scheduler** | Download during the hours you choose |

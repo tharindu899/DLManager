@@ -9,6 +9,27 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
+import org.json.JSONObject
+import kotlinx.coroutines.launch
+import com.tharindu.dlmanager.webapp.pinSiteApp
+import com.tharindu.dlmanager.webapp.loadSiteApp
+import com.tharindu.dlmanager.webapp.SiteApp
+import com.tharindu.dlmanager.webapp.SITE_INFO_SCRIPT
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.AddToHomeScreen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import android.widget.Toast
+import android.view.ViewGroup
+import android.view.View
+import android.app.Activity
 import com.tharindu.dlmanager.data.Bookmarks
 import com.tharindu.dlmanager.data.Bookmark
 import androidx.compose.ui.platform.LocalContext
@@ -99,9 +120,14 @@ private const val SCAN = "(function(){return Array.from(document.querySelectorAl
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String) -> Unit) {
+fun BrowserScreen(
+    onClose: () -> Unit,
+    startUrl: String = "https://www.google.com",
+    standalone: Boolean = false,
+    onDownload: (url: String, headers: String) -> Unit
+) {
     val focus = LocalFocusManager.current
-    var pageUrl by rememberSaveable { mutableStateOf("https://www.google.com") }
+    var pageUrl by rememberSaveable { mutableStateOf(startUrl) }
     var address by remember { mutableStateOf(pageUrl) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -114,6 +140,19 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
     var showBookmarks by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     val saved = bookmarks.any { it.url == pageUrl }
+    val scope = rememberCoroutineScope()
+    var menuOpen by remember { mutableStateOf(false) }
+    var install by remember { mutableStateOf<SiteApp?>(null) }
+
+    fun prepareInstall() {
+        val page = pageUrl
+        webView?.evaluateJavascript(SITE_INFO_SCRIPT) { result ->
+            val info = runCatching { JSONObject(JSONTokener(result).nextValue() as String) }
+                .getOrDefault(JSONObject())
+            Toast.makeText(context, "Reading site…", Toast.LENGTH_SHORT).show()
+            scope.launch { install = withContext(Dispatchers.IO) { loadSiteApp(page, info) } }
+        }
+    }
 
     fun add(url: String) {
         val ext = extension(url)
@@ -144,36 +183,56 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
     DisposableEffect(Unit) { onDispose { webView?.destroy() } }
 
     Column(Modifier.fillMaxSize().background(Ground).systemBarsPadding().imePadding()) {
-        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close browser") }
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
-                trailingIcon = {
-                    IconButton(onClick = {
-                        if (saved) {
-                            removing = true
-                        } else {
-                            val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
-                            store.add(Bookmark(pageUrl, title))
-                            bookmarks = store.all()
+        if (!standalone) {
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close browser") }
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            if (saved) {
+                                removing = true
+                            } else {
+                                val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
+                                store.add(Bookmark(pageUrl, title))
+                                bookmarks = store.all()
+                            }
+                        }) {
+                            if (saved) Icon(Icons.Filled.Star, "Remove bookmark", tint = Lime)
+                            else Icon(Icons.Outlined.StarOutline, "Add bookmark")
                         }
-                    }) {
-                        if (saved) Icon(Icons.Filled.Star, "Remove bookmark", tint = Lime)
-                        else Icon(Icons.Outlined.StarOutline, "Add bookmark")
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = {
+                        focus.clearFocus()
+                        webView?.loadUrl(toUrl(address))
+                    })
+                )
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Reload") },
+                            leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                            onClick = { menuOpen = false; webView?.reload() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Bookmarks") },
+                            leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
+                            onClick = { menuOpen = false; showBookmarks = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to home screen") },
+                            leadingIcon = { Icon(Icons.Outlined.AddToHomeScreen, null) },
+                            onClick = { menuOpen = false; prepareInstall() }
+                        )
                     }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    focus.clearFocus()
-                    webView?.loadUrl(toUrl(address))
-                })
-            )
-            IconButton(onClick = { webView?.reload() }) { Icon(Icons.Filled.Refresh, "Reload") }
-            IconButton(onClick = { showBookmarks = true }) { Icon(Icons.Outlined.Bookmarks, "Bookmarks") }
+                }
+            }
         }
         if (loadProgress in 1..99) {
             LinearProgressIndicator(progress = { loadProgress / 100f }, modifier = Modifier.fillMaxWidth(), trackColor = Track)
@@ -215,8 +274,35 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
+                            private var fullScreen: View? = null
+
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 loadProgress = newProgress
+                            }
+
+                            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                                val window = (context as? Activity)?.window ?: return
+                                fullScreen = view
+                                (window.decorView as ViewGroup).addView(
+                                    view, ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                                view.setBackgroundColor(android.graphics.Color.BLACK)
+                                WindowCompat.getInsetsController(window, view).apply {
+                                    systemBarsBehavior =
+                                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                    hide(WindowInsetsCompat.Type.systemBars())
+                                }
+                            }
+
+                            override fun onHideCustomView() {
+                                val window = (context as? Activity)?.window ?: return
+                                fullScreen?.let { (window.decorView as ViewGroup).removeView(it) }
+                                fullScreen = null
+                                WindowCompat.getInsetsController(window, window.decorView)
+                                    .show(WindowInsetsCompat.Type.systemBars())
                             }
                         }
                         // Fired when the server answers with a file instead of a page.
@@ -239,6 +325,38 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
                 )
             }
         }
+    }
+
+    install?.let { app ->
+        var name by remember(app) { mutableStateOf(app.name) }
+        AlertDialog(
+            onDismissRequest = { install = null },
+            title = { Text("Add to home screen?") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        app.icon.asImageBitmap(), contentDescription = null,
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                    OutlinedTextField(
+                        name, { name = it }, Modifier.padding(start = 12.dp),
+                        label = { Text("Name") }, singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        if (!pinSiteApp(context, app.copy(name = name.trim()))) {
+                            Toast.makeText(context, "This launcher cannot add shortcuts", Toast.LENGTH_SHORT).show()
+                        }
+                        install = null
+                    }
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { install = null }) { Text("Cancel") } }
+        )
     }
 
     if (showBookmarks) {
