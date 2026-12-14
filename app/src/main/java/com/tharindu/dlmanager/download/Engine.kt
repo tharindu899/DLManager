@@ -42,6 +42,15 @@ data class Probe(
     val etag: String?
 )
 
+/** Extra request headers (cookies, referer) stored as "Name: value" lines. */
+object RequestHeaders {
+    fun encode(headers: Map<String, String>) =
+        headers.entries.joinToString("\n") { "${it.key}: ${it.value.replace("\r", "").replace("\n", "")}" }
+
+    fun decode(text: String): Map<String, String> = text.lines().filter { ": " in it }
+        .associate { it.substringBefore(": ") to it.substringAfter(": ") }
+}
+
 /** Errors that will not be fixed by retrying. */
 class FatalDownloadException(message: String) : IOException(message)
 
@@ -49,8 +58,14 @@ object Engine {
     private const val AGENT = "Mozilla/5.0 (Linux; Android) DLManager"
     private const val RETRIES = 3
 
-    private fun open(url: String, range: String?, ifRange: String? = null): HttpURLConnection {
+    private fun open(
+        url: String,
+        headers: Map<String, String>,
+        range: String?,
+        ifRange: String? = null
+    ): HttpURLConnection {
         var current = url
+        val origin = URL(url)
         repeat(8) {
             val conn = URL(current).openConnection() as? HttpURLConnection
                 ?: throw FatalDownloadException("Only http and https links work")
@@ -59,6 +74,12 @@ object Engine {
             conn.readTimeout = 20_000
             conn.setRequestProperty("User-Agent", AGENT)
             conn.setRequestProperty("Accept-Encoding", "identity")
+            val target = URL(current)
+            // Never hand cookies to another host, or from https down to http.
+            val trusted = target.host == origin.host && (origin.protocol != "https" || target.protocol == "https")
+            headers.forEach { (name, value) ->
+                if (trusted || !name.equals("Cookie", ignoreCase = true)) conn.setRequestProperty(name, value)
+            }
             if (range != null) conn.setRequestProperty("Range", range)
             if (ifRange != null) conn.setRequestProperty("If-Range", ifRange)
             val code = conn.responseCode
@@ -71,11 +92,11 @@ object Engine {
         throw FatalDownloadException("Too many redirects")
     }
 
-    fun probe(url: String): Probe {
-        var conn = open(url, "bytes=0-0")
+    fun probe(url: String, headers: Map<String, String> = emptyMap()): Probe {
+        var conn = open(url, headers, "bytes=0-0")
         if (conn.responseCode == 416) {
             conn.disconnect()
-            conn = open(url, null)
+            conn = open(url, headers, null)
         }
         try {
             val code = conn.responseCode
@@ -111,21 +132,35 @@ object Engine {
             .ifBlank { "download" }
 
     /** Downloads every unfinished segment into [file]. Cancelling the coroutine pauses. */
-    suspend fun download(url: String, file: File, segments: List<Segment>, resumable: Boolean, etag: String?) {
+    suspend fun download(
+        url: String,
+        file: File,
+        segments: List<Segment>,
+        resumable: Boolean,
+        etag: String?,
+        headers: Map<String, String> = emptyMap()
+    ) {
         coroutineScope {
             segments.forEach { seg ->
                 if (seg.length >= 0 && seg.done >= seg.length) return@forEach
-                launch(Dispatchers.IO) { segment(url, file, seg, resumable, etag) }
+                launch(Dispatchers.IO) { segment(url, file, seg, resumable, etag, headers) }
             }
         }
     }
 
-    private suspend fun segment(url: String, file: File, seg: Segment, resumable: Boolean, etag: String?) {
+    private suspend fun segment(
+        url: String,
+        file: File,
+        seg: Segment,
+        resumable: Boolean,
+        etag: String?,
+        headers: Map<String, String>
+    ) {
         var failures = 0
         while (true) {
             val before = seg.done
             try {
-                transfer(url, file, seg, resumable, etag)
+                transfer(url, file, seg, resumable, etag, headers)
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -139,13 +174,20 @@ object Engine {
         }
     }
 
-    private suspend fun transfer(url: String, file: File, seg: Segment, resumable: Boolean, etag: String?) =
+    private suspend fun transfer(
+        url: String,
+        file: File,
+        seg: Segment,
+        resumable: Boolean,
+        etag: String?,
+        headers: Map<String, String>
+    ) =
         coroutineScope {
             // Without range support a retry has to start over.
             if (!resumable) seg.done = 0
             val from = seg.start + seg.done
             val range = if (resumable) "bytes=$from-${seg.end}" else null
-            val conn = open(url, range, if (resumable) etag else null)
+            val conn = open(url, headers, range, if (resumable) etag else null)
             try {
                 val code = conn.responseCode
                 val expected = if (resumable) 206 else 200

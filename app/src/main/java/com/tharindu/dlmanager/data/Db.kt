@@ -9,6 +9,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 object Status {
@@ -33,6 +35,7 @@ data class Download(
     val segments: String = "",
     val savedUri: String? = null,
     val error: String? = null,
+    val headers: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -78,14 +81,21 @@ interface DownloadDao {
     suspend fun fail(id: Long, error: String)
 }
 
-@Database(entities = [Download::class], version = 1, exportSchema = false)
+@Database(entities = [Download::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+        private val ADD_HEADERS = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN headers TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "downloads.db")
+                .addMigrations(ADD_HEADERS)
                 .build().also { instance = it }
         }
     }

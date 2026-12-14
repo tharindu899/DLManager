@@ -1,8 +1,11 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 val Ground = Color(0xFF0F1115)
@@ -29,6 +32,9 @@ fun DLTheme(content: @Composable () -> Unit) {
             onSurface = TextMain,
             onSurfaceVariant = Muted
         ),
-        content = content
+        content = {
+            // Surface sets the default text and icon colour; without it screens draw black text.
+            Surface(Modifier.fillMaxSize(), color = Ground, contentColor = TextMain, content = content)
+        }
     )
 }

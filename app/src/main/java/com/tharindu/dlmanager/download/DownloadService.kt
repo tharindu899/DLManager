@@ -120,9 +120,10 @@ class DownloadService : Service() {
             segments = Segment.decode(item.segments)
             var resumable = item.resumable
             var etag = item.etag
+            val headers = RequestHeaders.decode(item.headers)
             if (!part.exists()) segments.forEach { it.done = 0 }
             if (segments.isEmpty()) {
-                val probe = Engine.probe(item.url)
+                val probe = Engine.probe(item.url, headers)
                 resumable = probe.resumable
                 etag = probe.etag
                 segments = Segment.split(probe.total, if (resumable) item.threads else 1)
@@ -145,7 +146,7 @@ class DownloadService : Service() {
                     }
                 }
                 try {
-                    Engine.download(item.url, part, segments, resumable, etag)
+                    Engine.download(item.url, part, segments, resumable, etag, headers)
                 } finally {
                     ticker.cancel()
                 }

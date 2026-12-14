@@ -87,6 +87,8 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     val speeds by DownloadService.speeds.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var addHeaders by rememberSaveable { mutableStateOf("") }
+    var browsing by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
     val history by DownloadService.history.collectAsStateWithLifecycle()
@@ -115,6 +117,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
 
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
+            addHeaders = ""
             addUrl = sharedUrl
             onSharedUrlUsed()
         }
@@ -130,6 +133,11 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
             onAction = { act(detail) },
             onDelete = { deleting = detail }
         )
+    } else if (browsing) {
+        BrowserScreen(onClose = { browsing = false }) { url, headers ->
+            addHeaders = headers
+            addUrl = url
+        }
     } else {
         Scaffold(
             containerColor = Ground,
@@ -138,6 +146,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
                     onClick = {
                         val clip = context.getSystemService(ClipboardManager::class.java)
                             .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                        addHeaders = ""
                         addUrl = if (clip.startsWith("http")) clip else ""
                     },
                     containerColor = Lime, contentColor = OnLime
@@ -153,7 +162,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
                     if (speeds.isNotEmpty()) {
                         Text("↓ ${formatBytes(speeds.values.sum())}/s", color = Lime, fontSize = 13.sp)
                     }
-                    IconButton(onClick = soon) { Icon(Icons.Outlined.Language, "Browser") }
+                    IconButton(onClick = { browsing = true }) { Icon(Icons.Outlined.Language, "Browser") }
                     IconButton(onClick = soon) { Icon(Icons.Outlined.Tune, "Settings") }
                 }
                 Row(
@@ -191,11 +200,12 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     }
 
     addUrl?.let { initial ->
-        AddSheet(initial, onDismiss = { addUrl = null }) { url, name, threads ->
+        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }) { url, name, threads, headers ->
             addUrl = null
             scope.launch {
-                dao.insert(Download(url = url, fileName = name, threads = threads))
+                dao.insert(Download(url = url, fileName = name, threads = threads, headers = headers))
                 DownloadService.send(context, DownloadService.ACTION_SYNC)
+                if (browsing) Toast.makeText(context, "Added to downloads", Toast.LENGTH_SHORT).show()
             }
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tharindu.dlmanager.download.Engine
 import com.tharindu.dlmanager.download.Probe
+import com.tharindu.dlmanager.download.RequestHeaders
 import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.download.formatBytes
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +44,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AddSheet(
     initialUrl: String,
+    headers: String,
     onDismiss: () -> Unit,
-    onDownload: (url: String, fileName: String, threads: Int) -> Unit
+    onDownload: (url: String, fileName: String, threads: Int, headers: String) -> Unit
 ) {
     val context = LocalContext.current
     var url by rememberSaveable { mutableStateOf(initialUrl) }
@@ -54,6 +56,8 @@ fun AddSheet(
     var probe by remember { mutableStateOf<Probe?>(null) }
     var message by remember { mutableStateOf("") }
     val link = url.trim()
+    // Browser cookies belong to the original link only.
+    val sent = if (link == initialUrl) headers else ""
     val valid = link.startsWith("http://") || link.startsWith("https://")
 
     LaunchedEffect(link) {
@@ -62,7 +66,7 @@ fun AddSheet(
         if (!valid) return@LaunchedEffect
         delay(600)
         message = "Checking link…"
-        val result = withContext(Dispatchers.IO) { runCatching { Engine.probe(link) } }
+        val result = withContext(Dispatchers.IO) { runCatching { Engine.probe(link, RequestHeaders.decode(sent)) } }
         result.onSuccess {
             probe = it
             if (!nameEdited) name = it.fileName
@@ -117,7 +121,7 @@ fun AddSheet(
                 }
             }
             Button(
-                onClick = { onDownload(link, Engine.sanitize(name), threads) },
+                onClick = { onDownload(link, Engine.sanitize(name), threads, sent) },
                 enabled = info != null && name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) { Text("Download") }
