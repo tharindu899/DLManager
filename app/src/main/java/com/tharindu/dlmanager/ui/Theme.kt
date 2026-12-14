@@ -15,6 +15,7 @@ val Lime = Color(0xFFB8F35A)
 val OnLime = Color(0xFF10140A)
 val Amber = Color(0xFFFFB454)
 val Sky = Color(0xFF6AB7FF)
+val Danger = Color(0xFFFF8A8A)
 
 @Composable
 fun DLTheme(content: @Composable () -> Unit) {

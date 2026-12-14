@@ -1,0 +1,180 @@
+package com.tharindu.dlmanager.download
+
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+/** A byte range of the file. end is inclusive, -1 when the size is unknown. */
+class Segment(val start: Long, val end: Long, done: Long = 0) {
+    @Volatile var done: Long = done
+    val length: Long get() = if (end < 0) -1 else end - start + 1
+
+    companion object {
+        fun encode(list: List<Segment>) = list.joinToString(";") { "${it.start},${it.end},${it.done}" }
+        fun decode(text: String): List<Segment> = text.split(";").filter { it.isNotBlank() }.map {
+            val (s, e, d) = it.split(",").map(String::toLong)
+            Segment(s, e, d)
+        }
+        fun split(total: Long, parts: Int): List<Segment> {
+            if (total <= 0) return listOf(Segment(0, -1))
+            // Small files do not benefit from many connections.
+            val n = parts.toLong().coerceIn(1, maxOf(1, total / (256 * 1024))).toInt()
+            val size = total / n
+            return List(n) { i -> Segment(i * size, if (i == n - 1) total - 1 else (i + 1) * size - 1) }
+        }
+    }
+}
+
+data class Probe(
+    val total: Long,
+    val resumable: Boolean,
+    val fileName: String,
+    val contentType: String?,
+    val etag: String?
+)
+
+/** Errors that will not be fixed by retrying. */
+class FatalDownloadException(message: String) : IOException(message)
+
+object Engine {
+    private const val AGENT = "Mozilla/5.0 (Linux; Android) DLManager"
+    private const val RETRIES = 3
+
+    private fun open(url: String, range: String?, ifRange: String? = null): HttpURLConnection {
+        var current = url
+        repeat(8) {
+            val conn = URL(current).openConnection() as? HttpURLConnection
+                ?: throw FatalDownloadException("Only http and https links work")
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.setRequestProperty("User-Agent", AGENT)
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            if (range != null) conn.setRequestProperty("Range", range)
+            if (ifRange != null) conn.setRequestProperty("If-Range", ifRange)
+            val code = conn.responseCode
+            if (code !in listOf(301, 302, 303, 307, 308)) return conn
+            val location = conn.getHeaderField("Location")
+                ?: throw FatalDownloadException("Redirect without a target")
+            conn.disconnect()
+            current = URL(URL(current), location).toString()
+        }
+        throw FatalDownloadException("Too many redirects")
+    }
+
+    fun probe(url: String): Probe {
+        var conn = open(url, "bytes=0-0")
+        if (conn.responseCode == 416) {
+            conn.disconnect()
+            conn = open(url, null)
+        }
+        try {
+            val code = conn.responseCode
+            if (code != 200 && code != 206) throw FatalDownloadException("Server error $code")
+            val rangeTotal = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+            val total = if (code == 206) rangeTotal ?: -1L
+                else conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            return Probe(
+                total = total,
+                resumable = code == 206 && total > 0,
+                fileName = fileName(conn.getHeaderField("Content-Disposition"), conn.url.toString()),
+                contentType = conn.contentType?.substringBefore(';')?.trim(),
+                etag = conn.getHeaderField("ETag")?.takeUnless { it.startsWith("W/") }
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun fileName(disposition: String?, url: String): String {
+        fun unescape(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+        val fromHeader = disposition?.let { d ->
+            Regex("filename\\*=(?:UTF-8'')?([^;]+)", RegexOption.IGNORE_CASE).find(d)
+                ?.groupValues?.get(1)?.let { unescape(it.trim().trim('"')) }
+                ?: Regex("filename=\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(d)?.groupValues?.get(1)
+        }
+        val fromUrl = unescape(url.substringBefore('?').substringBefore('#').substringAfterLast('/'))
+        return sanitize(fromHeader ?: fromUrl)
+    }
+
+    fun sanitize(name: String): String =
+        name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').takeLast(120)
+            .ifBlank { "download" }
+
+    /** Downloads every unfinished segment into [file]. Cancelling the coroutine pauses. */
+    suspend fun download(url: String, file: File, segments: List<Segment>, resumable: Boolean, etag: String?) {
+        coroutineScope {
+            segments.forEach { seg ->
+                if (seg.length >= 0 && seg.done >= seg.length) return@forEach
+                launch(Dispatchers.IO) { segment(url, file, seg, resumable, etag) }
+            }
+        }
+    }
+
+    private suspend fun segment(url: String, file: File, seg: Segment, resumable: Boolean, etag: String?) {
+        var failures = 0
+        while (true) {
+            val before = seg.done
+            try {
+                transfer(url, file, seg, resumable, etag)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FatalDownloadException) {
+                throw e
+            } catch (e: IOException) {
+                if (seg.done > before) failures = 0
+                if (++failures > RETRIES) throw e
+                delay(1_000L * failures)
+            }
+        }
+    }
+
+    private suspend fun transfer(url: String, file: File, seg: Segment, resumable: Boolean, etag: String?) =
+        coroutineScope {
+            // Without range support a retry has to start over.
+            if (!resumable) seg.done = 0
+            val from = seg.start + seg.done
+            val range = if (resumable) "bytes=$from-${seg.end}" else null
+            val conn = open(url, range, if (resumable) etag else null)
+            try {
+                val code = conn.responseCode
+                val expected = if (resumable) 206 else 200
+                if (code != expected) {
+                    if (resumable && code == 200) throw FatalDownloadException("File changed on the server")
+                    if (code in 400..499 && code != 408 && code != 429) {
+                        throw FatalDownloadException("Server error $code")
+                    }
+                    throw IOException("Server error $code")
+                }
+                RandomAccessFile(file, "rw").use { out ->
+                    if (!resumable) out.setLength(0)
+                    out.seek(from)
+                    val buffer = ByteArray(64 * 1024)
+                    conn.inputStream.use { input ->
+                        while (true) {
+                            ensureActive()
+                            val left = if (seg.length < 0) Long.MAX_VALUE else seg.length - seg.done
+                            if (left <= 0) break
+                            val read = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            seg.done += read
+                        }
+                    }
+                }
+                if (seg.length >= 0 && seg.done < seg.length) throw IOException("Connection closed early")
+            } finally {
+                conn.disconnect()
+            }
+        }
+}

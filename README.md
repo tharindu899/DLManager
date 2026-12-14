@@ -4,7 +4,7 @@ ADM style download manager (Kotlin, Jetpack Compose).
 
 ## Parts
 1. [x] Project, CI, theme, Home screen (sample data)
-2. [ ] Download engine: multi-thread, pause/resume, Room, foreground service, Add sheet
+2. [x] Download engine: multi-thread, pause/resume, Room, foreground service, Add sheet
 3. [ ] Details screen, delete confirm
 4. [ ] Built-in browser, video grab
 5. [ ] Settings, scheduler

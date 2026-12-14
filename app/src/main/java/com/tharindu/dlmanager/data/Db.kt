@@ -1,0 +1,92 @@
+package com.tharindu.dlmanager.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import kotlinx.coroutines.flow.Flow
+
+object Status {
+    const val QUEUED = "QUEUED"
+    const val ACTIVE = "ACTIVE"
+    const val PAUSED = "PAUSED"
+    const val DONE = "DONE"
+    const val FAILED = "FAILED"
+}
+
+@Entity(tableName = "downloads")
+data class Download(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val url: String,
+    val fileName: String,
+    val threads: Int,
+    val total: Long = -1,
+    val downloaded: Long = 0,
+    val status: String = Status.QUEUED,
+    val resumable: Boolean = false,
+    val etag: String? = null,
+    val segments: String = "",
+    val savedUri: String? = null,
+    val error: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
+    fun observe(): Flow<List<Download>>
+
+    @Query("SELECT * FROM downloads WHERE id = :id")
+    suspend fun get(id: Long): Download?
+
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY createdAt")
+    suspend fun queued(): List<Download>
+
+    @Insert
+    suspend fun insert(download: Download): Long
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE downloads SET status = 'ACTIVE' WHERE id = :id AND status = 'QUEUED'")
+    suspend fun activate(id: Long): Int
+
+    @Query("UPDATE downloads SET status = 'QUEUED', error = NULL WHERE id = :id AND status IN ('PAUSED','FAILED')")
+    suspend fun queue(id: Long)
+
+    @Query("UPDATE downloads SET status = 'PAUSED' WHERE id = :id AND status IN ('QUEUED','ACTIVE')")
+    suspend fun pause(id: Long)
+
+    @Query("UPDATE downloads SET status = 'PAUSED' WHERE status IN ('QUEUED','ACTIVE')")
+    suspend fun pauseAll()
+
+    @Query("UPDATE downloads SET total = :total, resumable = :resumable, etag = :etag, segments = :segments WHERE id = :id")
+    suspend fun setPlan(id: Long, total: Long, resumable: Boolean, etag: String?, segments: String)
+
+    @Query("UPDATE downloads SET downloaded = :downloaded, segments = :segments WHERE id = :id")
+    suspend fun progress(id: Long, downloaded: Long, segments: String)
+
+    @Query("UPDATE downloads SET status = 'DONE', savedUri = :uri, total = :size, downloaded = :size, error = NULL WHERE id = :id")
+    suspend fun complete(id: Long, uri: String, size: Long)
+
+    @Query("UPDATE downloads SET status = 'FAILED', error = :error WHERE id = :id AND status = 'ACTIVE'")
+    suspend fun fail(id: Long, error: String)
+}
+
+@Database(entities = [Download::class], version = 1, exportSchema = false)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun downloads(): DownloadDao
+
+    companion object {
+        @Volatile private var instance: AppDatabase? = null
+        fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "downloads.db")
+                .build().also { instance = it }
+        }
+    }
+}

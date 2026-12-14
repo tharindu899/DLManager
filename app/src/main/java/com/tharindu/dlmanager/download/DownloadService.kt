@@ -1,0 +1,235 @@
+package com.tharindu.dlmanager.download
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.tharindu.dlmanager.MainActivity
+import com.tharindu.dlmanager.data.AppDatabase
+import com.tharindu.dlmanager.data.Status
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+class DownloadService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs = ConcurrentHashMap<Long, Job>()
+    private val mutex = Mutex()
+    private var handledStartId = 0
+    private lateinit var wakeLock: PowerManager.WakeLock
+    private val dao by lazy { AppDatabase.get(this).downloads() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
+        )
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dlmanager:download")
+        wakeLock.setReferenceCounted(false)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        foreground()
+        val action = intent?.action
+        val id = intent?.getLongExtra(EXTRA_ID, -1) ?: -1
+        val deleteFile = intent?.getBooleanExtra(EXTRA_DELETE_FILE, false) ?: false
+        scope.launch {
+            mutex.withLock {
+                when (action) {
+                    ACTION_PAUSE -> { dao.pause(id); jobs[id]?.cancel() }
+                    ACTION_PAUSE_ALL -> { dao.pauseAll(); jobs.values.forEach { it.cancel() } }
+                    ACTION_RESUME -> dao.queue(id)
+                    ACTION_REMOVE -> remove(id, deleteFile)
+                }
+                handledStartId = maxOf(handledStartId, startId)
+                pump()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun remove(id: Long, deleteFile: Boolean) {
+        jobs[id]?.cancelAndJoin()
+        val row = dao.get(id) ?: return
+        Storage.partFile(this, id).delete()
+        if (deleteFile) row.savedUri?.let { Storage.delete(this, it) }
+        dao.delete(id)
+    }
+
+    /** Starts queued downloads and stops the service when there is nothing left. Call under [mutex]. */
+    private suspend fun pump() {
+        while (jobs.size < MAX_ACTIVE) {
+            val next = dao.queued().firstOrNull { it.id !in jobs.keys } ?: break
+            if (dao.activate(next.id) == 0) continue
+            val job = scope.launch(start = CoroutineStart.LAZY) { run(next.id) }
+            jobs[next.id] = job
+            job.invokeOnCompletion {
+                scope.launch {
+                    mutex.withLock {
+                        jobs.remove(next.id, job)
+                        speeds.update { it - next.id }
+                        pump()
+                    }
+                }
+            }
+            job.start()
+        }
+        if (jobs.isEmpty()) {
+            if (wakeLock.isHeld) wakeLock.release()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf(handledStartId)
+        } else {
+            wakeLock.acquire(6 * 60 * 60 * 1000L)
+            foreground()
+        }
+    }
+
+    private suspend fun run(id: Long) {
+        var segments: List<Segment> = emptyList()
+        try {
+            val item = dao.get(id) ?: return
+            val part = Storage.partFile(this, id)
+            segments = Segment.decode(item.segments)
+            var resumable = item.resumable
+            var etag = item.etag
+            if (!part.exists()) segments.forEach { it.done = 0 }
+            if (segments.isEmpty()) {
+                val probe = Engine.probe(item.url)
+                resumable = probe.resumable
+                etag = probe.etag
+                segments = Segment.split(probe.total, if (resumable) item.threads else 1)
+                dao.setPlan(id, probe.total, resumable, etag, Segment.encode(segments))
+            }
+            if (!resumable) segments.forEach { it.done = 0 }
+
+            coroutineScope {
+                val ticker = launch {
+                    var last = segments.sumOf { it.done }
+                    while (true) {
+                        delay(1_000)
+                        val done = segments.sumOf { it.done }
+                        speeds.update { it + (id to (done - last).coerceAtLeast(0)) }
+                        last = done
+                        dao.progress(id, done, Segment.encode(segments))
+                        foreground()
+                    }
+                }
+                try {
+                    Engine.download(item.url, part, segments, resumable, etag)
+                } finally {
+                    ticker.cancel()
+                }
+            }
+            withContext(NonCancellable) {
+                val size = segments.sumOf { it.done }
+                dao.progress(id, size, Segment.encode(segments))
+                if (!part.exists()) part.createNewFile()
+                dao.complete(id, Storage.publish(this@DownloadService, part, item.fileName), size)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            dao.fail(id, e.message ?: e.javaClass.simpleName)
+        } finally {
+            withContext(NonCancellable) {
+                if (segments.isNotEmpty()) {
+                    val current = dao.get(id)
+                    if (current != null && current.status != Status.DONE) {
+                        dao.progress(id, segments.sumOf { it.done }, Segment.encode(segments))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun foreground() {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val pauseAll = PendingIntent.getService(
+            this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE_ALL),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading ${jobs.size.coerceAtLeast(1)}")
+            .setContentText("${formatBytes(speeds.value.values.sum())}/s")
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_media_pause, "Pause all", pauseAll)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    /** Android 15 limits how long a data sync service may run. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        scope.launch {
+            dao.pauseAll()
+            jobs.values.forEach { it.cancel() }
+        }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (wakeLock.isHeld) wakeLock.release()
+        speeds.value = emptyMap()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL = "downloads"
+        private const val NOTIFICATION_ID = 1
+        private const val MAX_ACTIVE = 3
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_DELETE_FILE = "deleteFile"
+        const val ACTION_SYNC = "sync"
+        const val ACTION_PAUSE = "pause"
+        const val ACTION_PAUSE_ALL = "pauseAll"
+        const val ACTION_RESUME = "resume"
+        const val ACTION_REMOVE = "remove"
+
+        /** Bytes per second for each running download. */
+        val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+        fun send(context: Context, action: String, id: Long = -1, deleteFile: Boolean = false) {
+            val intent = Intent(context, DownloadService::class.java)
+                .setAction(action)
+                .putExtra(EXTRA_ID, id)
+                .putExtra(EXTRA_DELETE_FILE, deleteFile)
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
+}
