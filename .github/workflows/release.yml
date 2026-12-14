@@ -3,11 +3,11 @@ name: Release (signed APK)
 # Run list title; the real auto version is shown on the job name (Release vX.YY.Z)
 run-name: Release (signed APK) ${{ inputs.version != '' && format('v{0}', inputs.version) || '(auto version)' }}
 
-# Builds a signed release APK in this (private) repo and publishes it as a GitHub Release
-# in a separate PUBLIC repo (RELEASES_REPO below). APKs are downloaded from that public repo,
-# so the source code never has to be public.
+# Builds a signed release APK and publishes it as a GitHub Release.
 # Secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-#   + RELEASES_TOKEN = fine-grained PAT with "Contents: Read and write" on the releases repo.
+# Optional: RELEASES_TOKEN (fine-grained PAT, "Contents: Read and write" on the showcase repo).
+#   With it, releases go to the public DLManager-showcase repo; without it, to this repo.
+#   The in-app updater can only read a PUBLIC repo.
 
 on:
   workflow_dispatch:
@@ -20,11 +20,11 @@ on:
         required: false
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 env:
-  RELEASES_REPO: tharindu899/DLManager-showcase
+  RELEASES_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'tharindu899/DLManager-showcase' || github.repository }}
 
 jobs:
   version:
@@ -64,13 +64,16 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           missing=0
-          for key in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD RELEASES_TOKEN; do
+          for key in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!key}" ]; then echo "Missing GitHub secret: $key"; missing=1; fi
           done
           exit $missing
+
+      - name: Warn if the updater cannot read releases
+        if: env.RELEASES_REPO == github.repository && github.event.repository.private
+        run: echo "::warning::This repo is private, so the in-app updater cannot see its releases."
 
       - name: Decode keystore
         run: |
@@ -104,11 +107,11 @@ jobs:
           cp app/build/outputs/apk/release/*.apk "out/DLManager-v${VERSION}.apk"
           ls -la out
 
-      - name: Publish release (public releases repo)
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.RELEASES_REPO }}
-          token: ${{ secrets.RELEASES_TOKEN }}
+          token: ${{ secrets.RELEASES_TOKEN || github.token }}
           tag_name: v${{ env.VERSION }}
           name: DLManager v${{ env.VERSION }}
           body: ${{ github.event.inputs.notes }}
