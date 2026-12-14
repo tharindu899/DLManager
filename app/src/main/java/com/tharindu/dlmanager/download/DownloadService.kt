@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -15,7 +18,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tharindu.dlmanager.MainActivity
 import com.tharindu.dlmanager.data.AppDatabase
+import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.data.Status
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +47,28 @@ class DownloadService : Service() {
     private var handledStartId = 0
     private lateinit var wakeLock: PowerManager.WakeLock
     private val dao by lazy { AppDatabase.get(this).downloads() }
+    private val prefs by lazy { Prefs(this) }
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    @Volatile private var onWifi = false
+    @Volatile private var waiting = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+            networkChanged(isWifi(capabilities))
+
+        override fun onLost(network: Network) = networkChanged(false)
+    }
+
+    // A VPN over Wi-Fi still reports the Wi-Fi transport, even when it calls itself metered.
+    private fun isWifi(capabilities: NetworkCapabilities?) = capabilities != null &&
+        (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+
+    private fun networkChanged(wifi: Boolean) {
+        if (wifi == onWifi) return
+        onWifi = wifi
+        scope.launch { mutex.withLock { pump() } }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,6 +80,8 @@ class DownloadService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dlmanager:download")
         wakeLock.setReferenceCounted(false)
+        onWifi = isWifi(connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) })
+        connectivity.registerDefaultNetworkCallback(networkCallback)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,8 +96,14 @@ class DownloadService : Service() {
                     ACTION_PAUSE_ALL -> { dao.pauseAll(); jobs.values.forEach { it.cancel() } }
                     ACTION_RESUME -> dao.queue(id)
                     ACTION_REMOVE -> remove(id, deleteFile)
+                    ACTION_SCHEDULE_START -> dao.startScheduled()
+                    ACTION_SCHEDULE_STOP -> {
+                        dao.stopScheduled()
+                        jobs.forEach { (jobId, job) -> if (dao.get(jobId)?.status == Status.PAUSED) job.cancel() }
+                    }
                 }
                 handledStartId = maxOf(handledStartId, startId)
+                Scheduler.apply(this@DownloadService)
                 pump()
             }
         }
@@ -85,7 +120,13 @@ class DownloadService : Service() {
 
     /** Starts queued downloads and stops the service when there is nothing left. Call under [mutex]. */
     private suspend fun pump() {
-        while (jobs.size < MAX_ACTIVE) {
+        RateLimiter.bytesPerSecond = prefs.speedLimitKb * 1024L
+        val allowed = !prefs.wifiOnly || onWifi
+        if (!allowed) {
+            // Put running downloads back in the queue until Wi-Fi returns.
+            jobs.forEach { (id, job) -> dao.requeue(id); job.cancel() }
+        }
+        while (allowed && jobs.size < prefs.maxActive) {
             val next = dao.queued().firstOrNull { it.id !in jobs.keys } ?: break
             if (dao.activate(next.id) == 0) continue
             val job = scope.launch(start = CoroutineStart.LAZY) { run(next.id) }
@@ -102,7 +143,11 @@ class DownloadService : Service() {
             }
             job.start()
         }
-        if (jobs.isEmpty()) {
+        waiting = !allowed && dao.queued().isNotEmpty()
+        if (waiting) {
+            if (wakeLock.isHeld) wakeLock.release()
+            foreground()
+        } else if (jobs.isEmpty()) {
             if (wakeLock.isHeld) wakeLock.release()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf(handledStartId)
@@ -122,14 +167,6 @@ class DownloadService : Service() {
             var etag = item.etag
             val headers = RequestHeaders.decode(item.headers)
             if (!part.exists()) segments.forEach { it.done = 0 }
-            if (segments.isEmpty()) {
-                val probe = Engine.probe(item.url, headers)
-                resumable = probe.resumable
-                etag = probe.etag
-                segments = Segment.split(probe.total, if (resumable) item.threads else 1)
-                dao.setPlan(id, probe.total, resumable, etag, Segment.encode(segments))
-            }
-            if (!resumable) segments.forEach { it.done = 0 }
 
             coroutineScope {
                 val ticker = launch {
@@ -141,12 +178,34 @@ class DownloadService : Service() {
                         speeds.update { it + (id to rate) }
                         history.update { it + (id to (it[id].orEmpty() + rate).takeLast(60)) }
                         last = done
-                        dao.progress(id, done, Segment.encode(segments))
+                        // Before the server is probed there is no plan to save.
+                        if (segments.isNotEmpty()) dao.progress(id, done, Segment.encode(segments))
                         foreground()
                     }
                 }
                 try {
-                    Engine.download(item.url, part, segments, resumable, etag, headers)
+                    var failures = 0
+                    while (true) {
+                        val before = segments.sumOf { it.done }
+                        try {
+                            if (segments.isEmpty()) {
+                                val probe = Engine.probe(item.url, headers)
+                                resumable = probe.resumable
+                                etag = probe.etag
+                                segments = Segment.split(probe.total, if (resumable) item.threads else 1)
+                                dao.setPlan(id, probe.total, resumable, etag, Segment.encode(segments))
+                            }
+                            if (!resumable) segments.forEach { it.done = 0 }
+                            Engine.download(item.url, part, segments, resumable, etag, headers)
+                            break
+                        } catch (e: FatalDownloadException) {
+                            throw e
+                        } catch (e: IOException) {
+                            if (segments.sumOf { it.done } > before) failures = 0
+                            if (!prefs.autoResume || ++failures > 30) throw e
+                            delay(10_000)
+                        }
+                    }
                 } finally {
                     ticker.cancel()
                 }
@@ -187,8 +246,8 @@ class DownloadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading ${jobs.size.coerceAtLeast(1)}")
-            .setContentText("${formatBytes(speeds.value.values.sum())}/s")
+            .setContentTitle(if (waiting) "Waiting for Wi-Fi" else "Downloading ${jobs.size.coerceAtLeast(1)}")
+            .setContentText(if (waiting) "Downloads are queued" else "${formatBytes(speeds.value.values.sum())}/s")
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Pause all", pauseAll)
             .setOngoing(true)
@@ -207,6 +266,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        connectivity.unregisterNetworkCallback(networkCallback)
         if (wakeLock.isHeld) wakeLock.release()
         speeds.value = emptyMap()
         history.value = emptyMap()
@@ -217,7 +277,6 @@ class DownloadService : Service() {
     companion object {
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_ID = 1
-        private const val MAX_ACTIVE = 3
         private const val EXTRA_ID = "id"
         private const val EXTRA_DELETE_FILE = "deleteFile"
         const val ACTION_SYNC = "sync"
@@ -225,6 +284,8 @@ class DownloadService : Service() {
         const val ACTION_PAUSE_ALL = "pauseAll"
         const val ACTION_RESUME = "resume"
         const val ACTION_REMOVE = "remove"
+        const val ACTION_SCHEDULE_START = "scheduleStart"
+        const val ACTION_SCHEDULE_STOP = "scheduleStop"
 
         /** Bytes per second for each running download. */
         val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())

@@ -51,6 +51,29 @@ object RequestHeaders {
         .associate { it.substringBefore(": ") to it.substringAfter(": ") }
 }
 
+/** One speed limit shared by every connection of every download. */
+object RateLimiter {
+    @Volatile var bytesPerSecond = 0L
+    private var freeAt = 0L
+
+    /** Largest read that keeps the limit smooth. */
+    fun chunk(max: Int): Int {
+        val rate = bytesPerSecond
+        return if (rate <= 0) max else (rate / 20).coerceIn(1_024L, max.toLong()).toInt()
+    }
+
+    suspend fun take(bytes: Int) {
+        val rate = bytesPerSecond
+        if (rate <= 0) return
+        val wait = synchronized(this) {
+            val now = System.nanoTime()
+            freeAt = maxOf(freeAt, now) + bytes * 1_000_000_000L / rate
+            freeAt - now
+        }
+        delay(wait / 1_000_000)
+    }
+}
+
 /** Errors that will not be fixed by retrying. */
 class FatalDownloadException(message: String) : IOException(message)
 
@@ -207,10 +230,11 @@ object Engine {
                             ensureActive()
                             val left = if (seg.length < 0) Long.MAX_VALUE else seg.length - seg.done
                             if (left <= 0) break
-                            val read = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                            val read = input.read(buffer, 0, minOf(left, RateLimiter.chunk(buffer.size).toLong()).toInt())
                             if (read < 0) break
                             out.write(buffer, 0, read)
                             seg.done += read
+                            RateLimiter.take(read)
                         }
                     }
                 }

@@ -1,6 +1,14 @@
 package com.tharindu.dlmanager.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import com.tharindu.dlmanager.download.Scheduler
+import com.tharindu.dlmanager.data.Prefs
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,13 +54,15 @@ fun AddSheet(
     initialUrl: String,
     headers: String,
     onDismiss: () -> Unit,
-    onDownload: (url: String, fileName: String, threads: Int, headers: String) -> Unit
+    onDownload: (url: String, fileName: String, threads: Int, headers: String, scheduled: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var name by rememberSaveable { mutableStateOf("") }
     var nameEdited by rememberSaveable { mutableStateOf(false) }
-    var threads by rememberSaveable { mutableIntStateOf(16) }
+    val prefs = remember { Prefs(context) }
+    var threads by rememberSaveable { mutableIntStateOf(prefs.threads) }
+    var scheduled by rememberSaveable { mutableStateOf(false) }
     var probe by remember { mutableStateOf<Probe?>(null) }
     var message by remember { mutableStateOf("") }
     val link = url.trim()
@@ -120,11 +130,27 @@ fun AddSheet(
                     )
                 }
             }
-            Button(
-                onClick = { onDownload(link, Engine.sanitize(name), threads, sent) },
-                enabled = info != null && name.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text("Download") }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledIconToggleButton(
+                    checked = scheduled,
+                    onCheckedChange = { scheduled = it },
+                    modifier = Modifier.size(52.dp)
+                ) { Icon(Icons.Outlined.Schedule, "Schedule") }
+                Button(
+                    onClick = { onDownload(link, Engine.sanitize(name), threads, sent, scheduled) },
+                    enabled = info != null && name.isNotBlank(),
+                    modifier = Modifier.weight(1f).height(52.dp)
+                ) { Text(if (scheduled) "Schedule" else "Download") }
+            }
+            if (scheduled) {
+                Text(
+                    "Runs from ${Scheduler.label(prefs.startHour)} to ${Scheduler.label(prefs.endHour)}",
+                    color = Muted, fontSize = 13.sp
+                )
+            }
         }
     }
 }

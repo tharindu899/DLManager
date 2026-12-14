@@ -1,6 +1,10 @@
 package com.tharindu.dlmanager.ui
 
 import android.widget.Toast
+import com.tharindu.dlmanager.download.Scheduler
+import com.tharindu.dlmanager.data.Prefs
+import androidx.compose.ui.platform.LocalWindowInfo
+import android.content.Context
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -89,11 +93,13 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var addHeaders by rememberSaveable { mutableStateOf("") }
     var browsing by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val prefs = remember { Prefs(context) }
+    val focused = LocalWindowInfo.current.isWindowFocused
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
     val history by DownloadService.history.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val soon = { Toast.makeText(context, "Coming in a later part", Toast.LENGTH_SHORT).show() }
     val visible = items.filter { filter.matches(it.status) }
 
     // Notifications (13+) and, on old Android, writing to the Download folder.
@@ -123,6 +129,17 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         }
     }
 
+    // Android only lets the focused app read the clipboard.
+    LaunchedEffect(focused) {
+        if (!focused || !prefs.catchLinks || addUrl != null || browsing) return@LaunchedEffect
+        val link = clipboardLink(context)
+        if (link != prefs.lastCaughtLink && looksLikeFile(link)) {
+            prefs.lastCaughtLink = link
+            addHeaders = ""
+            addUrl = link
+        }
+    }
+
     val detail = items.firstOrNull { it.id == detailId }
     if (detail != null) {
         DetailScreen(
@@ -133,6 +150,17 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
             onAction = { act(detail) },
             onDelete = { deleting = detail }
         )
+    } else if (settingsOpen) {
+        SettingsScreen(onClose = {
+            settingsOpen = false
+            // Apply new limits to waiting downloads and move the alarms.
+            scope.launch {
+                Scheduler.apply(context)
+                if (items.any { it.status == Status.QUEUED || it.status == Status.ACTIVE }) {
+                    DownloadService.send(context, DownloadService.ACTION_SYNC)
+                }
+            }
+        })
     } else if (browsing) {
         BrowserScreen(onClose = { browsing = false }) { url, headers ->
             addHeaders = headers
@@ -144,10 +172,8 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = {
-                        val clip = context.getSystemService(ClipboardManager::class.java)
-                            .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
                         addHeaders = ""
-                        addUrl = if (clip.startsWith("http")) clip else ""
+                        addUrl = clipboardLink(context)
                     },
                     containerColor = Lime, contentColor = OnLime
                 ) { Icon(Icons.Filled.Add, contentDescription = "Add download") }
@@ -163,7 +189,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
                         Text("↓ ${formatBytes(speeds.values.sum())}/s", color = Lime, fontSize = 13.sp)
                     }
                     IconButton(onClick = { browsing = true }) { Icon(Icons.Outlined.Language, "Browser") }
-                    IconButton(onClick = soon) { Icon(Icons.Outlined.Tune, "Settings") }
+                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Outlined.Tune, "Settings") }
                 }
                 Row(
                     Modifier.padding(horizontal = 16.dp),
@@ -200,11 +226,18 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     }
 
     addUrl?.let { initial ->
-        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }) { url, name, threads, headers ->
+        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }) { url, name, threads, headers, scheduled ->
             addUrl = null
             scope.launch {
-                dao.insert(Download(url = url, fileName = name, threads = threads, headers = headers))
-                DownloadService.send(context, DownloadService.ACTION_SYNC)
+                val now = !scheduled || Scheduler.inWindow(prefs)
+                dao.insert(
+                    Download(
+                        url = url, fileName = name, threads = threads, headers = headers,
+                        scheduled = scheduled, status = if (now) Status.QUEUED else Status.PAUSED
+                    )
+                )
+                if (now) DownloadService.send(context, DownloadService.ACTION_SYNC)
+                Scheduler.apply(context)
                 if (browsing) Toast.makeText(context, "Added to downloads", Toast.LENGTH_SHORT).show()
             }
         }
@@ -212,6 +245,20 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
 
     deleting?.let { item -> DeleteDialog(item) { deleting = null } }
 }
+
+private fun clipboardLink(context: Context): String {
+    val text = context.getSystemService(ClipboardManager::class.java)
+        .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+    return if (text.startsWith("http://") || text.startsWith("https://")) text else ""
+}
+
+private val FILE_TYPES = setOf(
+    "mp4", "mkv", "webm", "avi", "mov", "mp3", "m4a", "flac", "wav", "zip", "rar", "7z", "gz",
+    "apk", "iso", "pdf", "epub", "jpg", "png", "exe", "srt"
+)
+
+private fun looksLikeFile(link: String) =
+    link.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in FILE_TYPES
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -236,7 +283,9 @@ private fun DownloadRow(
     val info = when (item.status) {
         Status.DONE -> "${formatBytes(item.total)} · Done"
         Status.QUEUED -> "Queued · $amount"
-        Status.PAUSED -> "Paused · $amount"
+        Status.PAUSED ->
+            if (item.scheduled) "Scheduled ${Scheduler.label(Prefs(LocalContext.current).startHour)} · $amount"
+            else "Paused · $amount"
         Status.FAILED -> item.error ?: "Failed"
         else -> buildString {
             append(amount)

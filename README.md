@@ -7,7 +7,7 @@ ADM style download manager (Kotlin, Jetpack Compose).
 2. [x] Download engine: multi-thread, pause/resume, Room, foreground service, Add sheet
 3. [x] Details screen, delete confirm
 4. [x] Built-in browser, video grab
-5. [ ] Settings, scheduler
+5. [x] Settings, scheduler
 
 ## Push from Termux
     cd DLManager
