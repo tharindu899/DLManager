@@ -1,26 +1,48 @@
-# DL Manager
+<div align="center">
 
-ADM style download manager (Kotlin, Jetpack Compose).
+# ⬇️ DL Manager
 
-## Parts
-1. [x] Project, CI, theme, Home screen (sample data)
-2. [x] Download engine: multi-thread, pause/resume, Room, foreground service, Add sheet
-3. [x] Details screen, delete confirm
-4. [x] Built-in browser, video grab
-5. [x] Settings, scheduler
+**A fast, multi-thread download manager for Android**
 
-## Push from Termux
-    cd DLManager
-    git init -b main
-    git add .
-    git commit -m "feat: project setup and home screen"
-    git remote add origin https://github.com/tharindu899/DLManager.git
-    git push -u origin main
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 
-## CI
-- **Android CI** (`android.yml`): debug APK on app/Gradle changes. Find it under Actions > Android CI > Artifacts.
-- **Release** (`release.yml`): run manually. Signs the APK and publishes it to `tharindu899/DLManager-showcase`.
-- **In-app update**: release builds read the latest release of the showcase repo.
+[**Download the latest APK**](https://github.com/tharindu899/DLManager-showcase/releases/latest)
 
-Secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, `RELEASES_TOKEN`
-(fine-grained PAT, Contents: Read and write on the releases repo).
+</div>
+
+---
+
+## ✨ Features
+
+| | |
+|---|---|
+| ⚡ **Multi-thread** | 4, 8, 16 or 32 connections per file |
+| ⏯️ **Pause and resume** | Continues where it stopped, when the server supports it |
+| 🔔 **Background** | Foreground service with a progress notification |
+| 📊 **Live details** | Speed graph, time left and per-thread bars |
+| 🌐 **Built-in browser** | Finds video and audio files on a page |
+| 🔗 **Quick add** | + button, share menu or copied link |
+| 📶 **Network control** | Speed limit, Wi-Fi only, auto resume |
+| 🕒 **Scheduler** | Download during the hours you choose |
+| 🔄 **In-app update** | Gets new releases without leaving the app |
+
+## 📲 Install
+
+1. Download the APK from [Releases](https://github.com/tharindu899/DLManager-showcase/releases/latest).
+2. Open it and allow installing from this source if Android asks.
+3. Allow notifications so you can see download progress.
+
+Finished files are saved to your **Download** folder.
+
+> **Scheduler not starting?** Some phones need **Autostart** enabled and battery
+> restrictions removed for DL Manager.
+
+## 🚧 Limitations
+
+- HLS / DASH streams (`.m3u8`, `.mpd`) are not supported.
+- YouTube and DRM-protected video cannot be downloaded.
+- Servers without range support download on one thread and cannot resume.
+- Keep free space of about twice the file size while downloading.
+- On Android 15+, background downloading is limited to 6 hours a day.
+
+Only download content you have the right to save.
