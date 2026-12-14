@@ -24,6 +24,9 @@ class Prefs(context: Context) {
     var catchLinks: Boolean
         get() = store.getBoolean("catchLinks", false)
         set(value) = store.edit().putBoolean("catchLinks", value).apply()
+    var autoUpdate: Boolean
+        get() = store.getBoolean("autoUpdate", true)
+        set(value) = store.edit().putBoolean("autoUpdate", value).apply()
     var lastCaughtLink: String
         get() = store.getString("lastCaughtLink", "").orEmpty()
         set(value) = store.edit().putString("lastCaughtLink", value).apply()

@@ -15,6 +15,12 @@ android {
         targetSdk = 35
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("appVersion") as String?) ?: "1.0.0"
+
+        // Public repo the in-app updater reads (release.yml sets RELEASES_REPO).
+        buildConfigField(
+            "String", "GITHUB_REPO",
+            "\"${System.getenv("RELEASES_REPO") ?: "tharindu899/DLManager-showcase"}\""
+        )
     }
 
     // Release signing comes from GitHub secrets (see .github/workflows/release.yml).
@@ -49,7 +55,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {

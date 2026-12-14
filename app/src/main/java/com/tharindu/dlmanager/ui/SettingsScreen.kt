@@ -38,7 +38,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tharindu.dlmanager.BuildConfig
 import com.tharindu.dlmanager.data.Prefs
+import com.tharindu.dlmanager.update.Updater
 import com.tharindu.dlmanager.download.RateLimiter
 import com.tharindu.dlmanager.download.Scheduler
 
@@ -60,6 +62,8 @@ fun SettingsScreen(onClose: () -> Unit) {
     var wifiOnly by remember { mutableStateOf(prefs.wifiOnly) }
     var autoResume by remember { mutableStateOf(prefs.autoResume) }
     var catchLinks by remember { mutableStateOf(prefs.catchLinks) }
+    var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
+    var showUpdate by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
 
     Column(Modifier.fillMaxSize().background(Ground).systemBarsPadding()) {
@@ -90,8 +94,22 @@ fun SettingsScreen(onClose: () -> Unit) {
             Toggle("Wi-Fi only", wifiOnly) { wifiOnly = it; prefs.wifiOnly = it }
             Toggle("Auto resume after network errors", autoResume) { autoResume = it; prefs.autoResume = it }
             Toggle("Catch copied links", catchLinks) { catchLinks = it; prefs.catchLinks = it }
+            Toggle("Check for updates on start", autoUpdate) { autoUpdate = it; prefs.autoUpdate = it }
+            Row(
+                Modifier.fillMaxWidth().clip(rowShape).background(CardColor)
+                    .clickable {
+                        Updater.check()
+                        showUpdate = true
+                    }
+                    .heightIn(min = 60.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Check for updates", Modifier.weight(1f), fontSize = 14.sp)
+                Text("v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 13.sp)
+            }
         }
     }
+    if (showUpdate) UpdateDialog { showUpdate = false }
 }
 
 private val rowShape = RoundedCornerShape(14.dp)

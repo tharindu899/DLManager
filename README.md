@@ -20,6 +20,7 @@ ADM style download manager (Kotlin, Jetpack Compose).
 ## CI
 - **Android CI** (`android.yml`): debug APK on app/Gradle changes. Find it under Actions > Android CI > Artifacts.
 - **Release** (`release.yml`): run manually. Signs the APK and publishes it to `tharindu899/DLManager-showcase`.
+- **In-app update**: release builds read the latest release of the showcase repo.
 
 Secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, `RELEASES_TOKEN`
 (fine-grained PAT, Contents: Read and write on the releases repo).

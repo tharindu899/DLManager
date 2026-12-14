@@ -3,6 +3,9 @@ package com.tharindu.dlmanager.ui
 import android.widget.Toast
 import com.tharindu.dlmanager.download.Scheduler
 import com.tharindu.dlmanager.data.Prefs
+import com.tharindu.dlmanager.BuildConfig
+import com.tharindu.dlmanager.update.UpdateState
+import com.tharindu.dlmanager.update.Updater
 import androidx.compose.ui.platform.LocalWindowInfo
 import android.content.Context
 import android.Manifest
@@ -140,6 +143,20 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         }
     }
 
+    // Offer a newer release once per launch. Debug builds are a separate app, so skip them.
+    val update by Updater.state.collectAsStateWithLifecycle()
+    var showUpdate by rememberSaveable { mutableStateOf(false) }
+    var updateOffered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!BuildConfig.DEBUG && prefs.autoUpdate && Updater.state.value == UpdateState.Idle) Updater.check()
+    }
+    LaunchedEffect(update) {
+        if (update is UpdateState.Available && !updateOffered && !settingsOpen) {
+            updateOffered = true
+            showUpdate = true
+        }
+    }
+
     val detail = items.firstOrNull { it.id == detailId }
     if (detail != null) {
         DetailScreen(
@@ -244,6 +261,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     }
 
     deleting?.let { item -> DeleteDialog(item) { deleting = null } }
+    if (showUpdate) UpdateDialog { showUpdate = false }
 }
 
 private fun clipboardLink(context: Context): String {
