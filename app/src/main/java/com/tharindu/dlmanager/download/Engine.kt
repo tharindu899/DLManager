@@ -115,7 +115,37 @@ object Engine {
         throw FatalDownloadException("Too many redirects")
     }
 
-    fun probe(url: String, headers: Map<String, String> = emptyMap()): Probe {
+    private fun decode(s: String) =
+        runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+
+    private fun query(url: String, key: String): String? = url.substringBefore('#')
+        .substringAfter('?', "").split('&')
+        .firstOrNull { it.startsWith("$key=") }?.substringAfter('=')?.let(::decode)
+
+    /**
+     * Some web apps hand out "/__dl/name?u=<real link>&n=<name>" links that only their service
+     * worker understands: the server itself answers 404. Returns the real link.
+     */
+    fun unwrap(url: String): String {
+        if ("/__dl/" !in url.substringBefore('?')) return url
+        return query(url, "u")?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: url
+    }
+
+    /** The file name carried by a wrapped link. */
+    private fun wrappedName(url: String): String? =
+        if (unwrap(url) == url) null else query(url, "n")?.takeIf { it.isNotBlank() }?.let(::sanitize)
+
+    /** A wrapped link is fetched by the web app, so send the Origin its worker would send. */
+    private fun withOrigin(url: String, headers: Map<String, String>): Map<String, String> {
+        if (unwrap(url) == url) return headers
+        val page = URL(url)
+        val origin = "${page.protocol}://${page.authority}"
+        return headers + mapOf("Origin" to origin, "Referer" to "$origin/")
+    }
+
+    fun probe(link: String, pageHeaders: Map<String, String> = emptyMap()): Probe {
+        val url = unwrap(link)
+        val headers = withOrigin(link, pageHeaders)
         var conn = open(url, headers, "bytes=0-0")
         if (conn.responseCode == 416) {
             conn.disconnect()
@@ -130,7 +160,7 @@ object Engine {
             return Probe(
                 total = total,
                 resumable = code == 206 && total > 0,
-                fileName = fileName(conn.getHeaderField("Content-Disposition"), conn.url.toString()),
+                fileName = wrappedName(link) ?: fileName(conn.getHeaderField("Content-Disposition"), conn.url.toString()),
                 contentType = conn.contentType?.substringBefore(';')?.trim(),
                 etag = conn.getHeaderField("ETag")?.takeUnless { it.startsWith("W/") }
             )
@@ -156,13 +186,15 @@ object Engine {
 
     /** Downloads every unfinished segment into [file]. Cancelling the coroutine pauses. */
     suspend fun download(
-        url: String,
+        link: String,
         file: File,
         segments: List<Segment>,
         resumable: Boolean,
         etag: String?,
-        headers: Map<String, String> = emptyMap()
+        pageHeaders: Map<String, String> = emptyMap()
     ) {
+        val url = unwrap(link)
+        val headers = withOrigin(link, pageHeaders)
         coroutineScope {
             segments.forEach { seg ->
                 if (seg.length >= 0 && seg.done >= seg.length) return@forEach

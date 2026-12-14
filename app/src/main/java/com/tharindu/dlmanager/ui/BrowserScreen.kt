@@ -9,6 +9,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
+import com.tharindu.dlmanager.data.Bookmarks
+import com.tharindu.dlmanager.data.Bookmark
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +108,12 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
     val found = remember { mutableStateListOf<String>() }
     var streams by remember { mutableStateOf(false) }
     var showFound by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val store = remember { Bookmarks(context) }
+    var bookmarks by remember { mutableStateOf(store.all()) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    val saved = bookmarks.any { it.url == pageUrl }
 
     fun add(url: String) {
         val ext = extension(url)
@@ -110,7 +124,7 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
     fun headersFor(url: String) = RequestHeaders.encode(
         buildMap {
             webView?.settings?.userAgentString?.let { put("User-Agent", it) }
-            CookieManager.getInstance().getCookie(url)?.let { put("Cookie", it) }
+            CookieManager.getInstance().getCookie(Engine.unwrap(url))?.let { put("Cookie", it) }
             put("Referer", pageUrl)
         }
     )
@@ -138,6 +152,20 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
+                trailingIcon = {
+                    IconButton(onClick = {
+                        if (saved) {
+                            removing = true
+                        } else {
+                            val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
+                            store.add(Bookmark(pageUrl, title))
+                            bookmarks = store.all()
+                        }
+                    }) {
+                        if (saved) Icon(Icons.Filled.Star, "Remove bookmark", tint = Lime)
+                        else Icon(Icons.Outlined.StarOutline, "Add bookmark")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     focus.clearFocus()
@@ -145,6 +173,7 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
                 })
             )
             IconButton(onClick = { webView?.reload() }) { Icon(Icons.Filled.Refresh, "Reload") }
+            IconButton(onClick = { showBookmarks = true }) { Icon(Icons.Outlined.Bookmarks, "Bookmarks") }
         }
         if (loadProgress in 1..99) {
             LinearProgressIndicator(progress = { loadProgress / 100f }, modifier = Modifier.fillMaxWidth(), trackColor = Track)
@@ -210,6 +239,36 @@ fun BrowserScreen(onClose: () -> Unit, onDownload: (url: String, headers: String
                 )
             }
         }
+    }
+
+    if (showBookmarks) {
+        BookmarksSheet(
+            items = bookmarks,
+            onOpen = {
+                showBookmarks = false
+                webView?.loadUrl(it.url)
+            },
+            onDelete = {
+                store.remove(it.url)
+                bookmarks = store.all()
+            },
+            onDismiss = { showBookmarks = false }
+        )
+    }
+
+    if (removing) {
+        AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text("Remove bookmark?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.remove(pageUrl)
+                    bookmarks = store.all()
+                    removing = false
+                }) { Text("Remove", color = Danger) }
+            },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } }
+        )
     }
 
     if (showFound) {

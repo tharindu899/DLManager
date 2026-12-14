@@ -1,31 +1,12 @@
-# 🚀 DL Manager: first release
+# 🚀 What's new in this update
 
-## ⬇️ Downloading
-- Multi-thread downloads (4, 8, 16 or 32 connections).
-- Pause, resume and retry. Keeps downloading in the background with a notification.
-- Up to 5 downloads at once, saved to your Download folder.
-- Add a link with the + button or share it from another app.
+## ✨ New
+- Browser bookmarks: tap the star to save a page, open them from the bookmarks button.
 
-## 📊 Details
-- Progress, live speed graph, time left and per-thread bars.
-- Copy the link, open the file, or delete with a confirmation.
-
-## 🌐 Browser
-- Built-in browser that finds video and audio files on a page.
-- Downloads started on a web page go straight to DL Manager.
-
-## ⚙️ Settings
-- Speed limit, Wi-Fi only, auto resume after network errors.
-- Catch copied file links.
-- Schedule downloads for the hours you choose.
-
-## 🔄 Updates
-- Checks for a new version on start, or from Settings, and installs it inside the app.
-
-## ⚠️ Not supported yet
-- HLS/DASH streams, YouTube and DRM-protected video.
+## 🛠️ Fixed
+- "Server error 404" on download links that only work inside a web app (`/__dl/` links).
 
 ### 📲 Install / update
-Download the APK below. Android may ask you to allow installing from this source.
+Open **Settings → Check for updates**, or download the APK below. Your data stays.
 
 > Signed release build. Android 8.0+ required.

@@ -20,7 +20,7 @@
 | ⏯️ **Pause and resume** | Continues where it stopped, when the server supports it |
 | 🔔 **Background** | Foreground service with a progress notification |
 | 📊 **Live details** | Speed graph, time left and per-thread bars |
-| 🌐 **Built-in browser** | Finds video and audio files on a page |
+| 🌐 **Built-in browser** | Bookmarks, and finds video and audio files on a page |
 | 🔗 **Quick add** | + button, share menu or copied link |
 | 📶 **Network control** | Speed limit, Wi-Fi only, auto resume |
 | 🕒 **Scheduler** | Download during the hours you choose |
