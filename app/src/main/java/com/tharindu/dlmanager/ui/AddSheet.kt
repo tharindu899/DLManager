@@ -1,51 +1,26 @@
 package com.tharindu.dlmanager.ui
 
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.IconButton
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
-import com.tharindu.dlmanager.download.Scheduler
-import com.tharindu.dlmanager.data.Prefs
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,17 +29,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.download.Engine
 import com.tharindu.dlmanager.download.Probe
 import com.tharindu.dlmanager.download.RequestHeaders
+import com.tharindu.dlmanager.download.Scheduler
 import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.download.formatBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSheet(
     initialUrl: String,
@@ -80,6 +65,7 @@ fun AddSheet(
     var threads by rememberSaveable { mutableIntStateOf(prefs.threads) }
     var scheduled by rememberSaveable { mutableStateOf(false) }
     var probe by remember { mutableStateOf<Probe?>(null) }
+    var checking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val link = url.trim()
     // Browser cookies belong to the original link only.
@@ -89,148 +75,134 @@ fun AddSheet(
     LaunchedEffect(link) {
         probe = null
         message = ""
+        checking = false
         if (!valid) return@LaunchedEffect
         delay(600)
-        message = "Checking link…"
+        checking = true
         val result = withContext(Dispatchers.IO) { runCatching { Engine.probe(link, RequestHeaders.decode(sent)) } }
+        checking = false
         result.onSuccess {
             probe = it
             if (!nameEdited) name = it.fileName
-            message = ""
         }.onFailure { message = it.message ?: "Could not reach the link" }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CardColor,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    AppSheet(onDismiss) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { SheetTitle("New download") }
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = Muted) }
+        }
+        Field("Link", url, { url = it }, Icons.Outlined.Link, iconTint = Lime, border = Lime.copy(alpha = 0.4f))
+        Field(
+            "File name", name, { name = it; nameEdited = true },
+            Icons.AutoMirrored.Outlined.InsertDriveFile, iconTint = Muted, border = Line
+        )
+
+        val info = probe
+        when {
+            info != null -> {
+                val size = if (info.total > 0) formatBytes(info.total) else "Unknown size"
+                val web = info.contentType == "text/html"
+                val free = "${formatBytes(Storage.freeBytes(context))} free"
+                val note = when {
+                    web -> "This link is a web page, not a file."
+                    !info.resumable -> "$free · no resume support, one thread only"
+                    else -> "$free · resume supported"
+                }
+                LinkStatus(if (web || !info.resumable) Amber else Lime, size, note) {
+                    Icon(if (web) Icons.Outlined.ErrorOutline else Icons.Filled.Check, null, tint = if (web || !info.resumable) Amber else Lime)
+                }
+            }
+            checking -> LinkStatus(Lime, "Checking link…", "Reading size and resume support") {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Lime, strokeWidth = 2.dp)
+            }
+            message.isNotEmpty() -> LinkStatus(Danger, "Link not working", message) {
+                Icon(Icons.Outlined.ErrorOutline, null, tint = Danger)
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Threads", color = Muted, fontSize = 12.sp)
+            Text("more threads, more speed", color = Muted, fontSize = 12.sp)
+        }
+        Segmented(listOf(4, 8, 16, 32), threads, { threads = it }, color = FieldColor) { n, content ->
+            Text("$n", color = content, fontFamily = Grotesk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Row(
+            Modifier.fillMaxWidth().card(20.dp, FieldColor)
+                .toggleable(value = scheduled, role = Role.Switch, onValueChange = { scheduled = it })
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("New download", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close", tint = Muted) }
-            }
-            val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Lime.copy(alpha = 0.5f),
-                unfocusedBorderColor = Hair,
-                focusedContainerColor = Glass,
-                unfocusedContainerColor = Glass,
-                cursorColor = Lime,
-                focusedLabelColor = Lime,
-                unfocusedLabelColor = Muted
-            )
-            OutlinedTextField(
-                url, { url = it }, Modifier.fillMaxWidth(),
-                label = { Text("Link") }, singleLine = true,
-                shape = RoundedCornerShape(18.dp), colors = fieldColors,
-                leadingIcon = { Icon(Icons.Outlined.Link, null, tint = Lime) }
-            )
-            OutlinedTextField(
-                name, { name = it; nameEdited = true }, Modifier.fillMaxWidth(),
-                label = { Text("File name") }, singleLine = true,
-                shape = RoundedCornerShape(18.dp), colors = fieldColors,
-                leadingIcon = { Icon(Icons.Outlined.Description, null, tint = Muted) }
-            )
-            val info = probe
-            when {
-                info != null -> {
-                    val size = if (info.total > 0) formatBytes(info.total) else "Unknown size"
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Lime.copy(alpha = 0.07f))
-                            .border(1.dp, Lime.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(Lime.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Outlined.Check, null, tint = Lime, modifier = Modifier.size(20.dp)) }
-                        Column(Modifier.padding(start = 14.dp)) {
-                            Text(size, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
-                            Text(
-                                "${formatBytes(Storage.freeBytes(context))} free" + if (info.resumable) " · resume supported" else "",
-                                color = Muted, fontSize = 12.sp
-                            )
-                        }
-                    }
-                    if (info.contentType == "text/html") {
-                        Text("This link is a web page, not a file.", color = Amber, fontSize = 13.sp)
-                    }
-                    if (!info.resumable) {
-                        Text("Server has no resume support: one thread only.", color = Amber, fontSize = 13.sp)
-                    }
-                }
-                message.isNotEmpty() -> Text(message, color = Muted, fontSize = 13.sp)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Threads", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("more threads, more speed", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
-            Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(4, 8, 16, 32).forEach { n ->
-                    val selected = threads == n
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) Lime else Color.Transparent)
-                            .clickable { threads = n },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "$n", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (selected) OnLime else TextMain.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(Amber.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Outlined.Schedule, null, tint = Amber, modifier = Modifier.size(20.dp)) }
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text("Schedule for later", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Runs ${Scheduler.label(prefs.startHour)} to ${Scheduler.label(prefs.endHour)}",
-                        color = Muted, fontSize = 12.sp
-                    )
-                }
-                Switch(
-                    checked = scheduled,
-                    onCheckedChange = { scheduled = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = OnLime, checkedTrackColor = Lime,
-                        uncheckedThumbColor = TextMain, uncheckedTrackColor = GlassStrong,
-                        uncheckedBorderColor = Color.Transparent
-                    )
+            IconTile(Icons.Outlined.Schedule, Amber)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text("Schedule for later", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Runs ${Scheduler.label(prefs.startHour)} to ${Scheduler.label(prefs.endHour)}",
+                    color = Muted, fontSize = 12.sp
                 )
             }
-            PrimaryButton(
-                text = if (scheduled) "Schedule" else "Download",
-                onClick = { onDownload(link, Engine.sanitize(name), threads, sent, scheduled) },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Outlined.FileDownload,
-                enabled = info != null && name.isNotBlank()
-            )
+            LimeSwitch(scheduled)
+        }
+
+        LimeButton(
+            if (scheduled) "Schedule" else "Download",
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            icon = if (scheduled) Icons.Outlined.Schedule else Icons.Filled.Download,
+            enabled = info != null && name.isNotBlank(),
+            onClick = { onDownload(link, Engine.sanitize(name), threads, sent, scheduled) }
+        )
+    }
+}
+
+@Composable
+private fun Field(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    icon: ImageVector,
+    iconTint: Color,
+    border: Color
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        textStyle = LocalTextStyle.current.copy(color = TextMain, fontSize = 14.sp),
+        cursorBrush = SolidColor(Lime),
+        decorationBox = { input ->
+            Row(
+                Modifier.fillMaxWidth().card(20.dp, FieldColor, border).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = iconTint)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(label, color = Muted, fontSize = 11.sp)
+                    input()
+                }
+            }
+        }
+    )
+}
+
+/** Result of checking the link, tinted by [color]. */
+@Composable
+private fun LinkStatus(color: Color, title: String, note: String, icon: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().card(20.dp, color.copy(alpha = 0.07f), color.copy(alpha = 0.2f))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            Modifier.size(40.dp).card(14.dp, color.copy(alpha = 0.14f), Color.Transparent),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) { icon() }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(note, color = Muted, fontSize = 12.sp)
         }
     }
 }

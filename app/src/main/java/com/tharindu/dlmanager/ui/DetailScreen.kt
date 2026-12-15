@@ -1,34 +1,27 @@
 package com.tharindu.dlmanager.ui
 
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -36,32 +29,23 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.Build
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.Segment
@@ -80,174 +64,156 @@ fun DetailScreen(
     val context = LocalContext.current
     BackHandler(onBack = onBack)
     val done = item.status == Status.DONE
+    val active = item.status == Status.ACTIVE
     val segments = Segment.decode(item.segments)
-    val progress = when {
-        done -> 1f
-        item.total > 0 -> (item.downloaded.toFloat() / item.total).coerceIn(0f, 1f)
-        else -> 0f
-    }
-    val accent = when (item.status) {
-        Status.PAUSED -> Amber
-        Status.FAILED -> Danger
-        Status.QUEUED -> Muted
-        else -> Lime
-    }
     val host = item.url.substringAfter("://").substringBefore('/')
-    val size = if (item.total > 0) formatBytes(item.total) else "?"
 
-    Box(Modifier.fillMaxSize().background(Ground).ambientGlow(x = 0.15f, y = 200.dp, alpha = 0.13f)) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                IconChip(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        item.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold
-                    )
-                    Text(host, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val chip = when (item.status) {
-                    Status.ACTIVE -> "Live"
-                    Status.QUEUED -> "Queued"
-                    Status.PAUSED -> "Paused"
-                    Status.DONE -> "Done"
-                    else -> "Failed"
-                }
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(accent.copy(alpha = 0.12f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
-                    Spacer(Modifier.width(6.dp))
-                    Text(chip, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
+    Column(Modifier.fillMaxSize().screenBackground().systemBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SquareButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(item.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
             }
+            when (item.status) {
+                Status.ACTIVE -> Pill("Live", Lime, dot = true)
+                Status.QUEUED -> Pill("Queued", Muted)
+                Status.PAUSED -> Pill("Paused", Amber)
+                Status.DONE -> Pill("Done", Lime)
+                else -> Pill("Failed", Danger)
+            }
+        }
 
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Progress ring and the three numbers that matter.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.03f))))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    ProgressRing(progress, accent, Modifier.size(150.dp), strokeWidth = 12.dp, useGradient = item.status == Status.ACTIVE || done) {
-                        if (item.total > 0 || done) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text("${(progress * 100).toInt()}", fontSize = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFamily = Display)
-                                Text("%", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().card(28.dp).padding(20.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val progress = when {
+                        done -> 1f
+                        item.total > 0 -> item.downloaded.toFloat() / item.total
+                        else -> 0f
+                    }
+                    Ring(progress, Brush.verticalGradient(listOf(Mint, Lime)), size = 140.dp, stroke = 12.dp) {
+                        if (done || item.total > 0) {
+                            val percent = if (done) 100 else item.downloaded * 100 / item.total
+                            Row {
+                                Text("$percent", Modifier.alignByBaseline(), fontFamily = Grotesk, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                                Text("%", Modifier.alignByBaseline(), color = Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
-                            Text(formatBytes(item.downloaded), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(formatBytes(item.downloaded), fontFamily = Grotesk, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                         }
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Stat(
-                            "Speed",
-                            if (item.status == Status.ACTIVE) "${formatBytes(speed)}/s" else "-",
-                            if (item.status == Status.ACTIVE) Lime else TextMain
-                        )
-                        Stat(
-                            "Time left",
-                            if (item.status == Status.ACTIVE && speed > 0 && item.total > 0)
-                                formatTime((item.total - item.downloaded) / speed) else "-"
-                        )
-                        Stat("Downloaded", formatBytes(item.downloaded), small = true, suffix = " / $size")
-                    }
-                }
-
-                if (item.status == Status.FAILED) {
-                    Text(item.error ?: "Failed", color = Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                }
-
-                if (item.status == Status.ACTIVE) {
-                    Column(Modifier.fillMaxWidth().glass().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Last minute", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            val peak = history.maxOrNull() ?: 0L
-                            if (peak > 0) Text("peak ${formatBytes(peak)}/s", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Sparkline(
-                            history,
-                            Modifier.fillMaxWidth().height(62.dp).padding(top = 6.dp)
-                                .semantics { contentDescription = "Speed over the last minute" },
-                            points = SPEED_POINTS
-                        )
-                    }
-                }
-
-                if (!done && segments.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f).padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Stat("Speed") {
                             Text(
-                                if (segments.size == 1) "1 thread" else "${segments.size} threads",
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                if (active) "${formatBytes(speed)}/s" else "—",
+                                color = Lime, fontFamily = Grotesk, fontSize = 21.sp, fontWeight = FontWeight.Bold
                             )
-                            Text("segments", color = Muted, fontSize = 12.sp)
                         }
-                        segments.chunked(8).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { segment ->
-                                    val part = if (segment.length > 0) segment.done.toFloat() / segment.length else 0f
-                                    Box(
-                                        Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(9.dp)).background(GlassStrong),
-                                        contentAlignment = Alignment.BottomCenter
-                                    ) {
-                                        Box(
-                                            Modifier.fillMaxWidth().fillMaxHeight(part.coerceIn(0f, 1f))
-                                                .background(Brush.verticalGradient(listOf(Lime, Mint)))
-                                        )
-                                    }
-                                }
-                                // Keep bar widths equal when the last row is short.
-                                repeat(8 - row.size) { Box(Modifier.weight(1f)) }
-                            }
+                        Stat("Time left") {
+                            val left = if (active && speed > 0 && item.total > 0) {
+                                formatTime((item.total - item.downloaded) / speed)
+                            } else "—"
+                            Text(left, fontFamily = Grotesk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Stat("Downloaded") {
+                            val total = if (item.total > 0) formatBytes(item.total) else "?"
+                            val got = formatBytes(item.downloaded)
+                            // Say the unit once when both values share it.
+                            val short = if (got.substringAfter(' ') == total.substringAfter(' ')) got.substringBefore(' ') else got
+                            Text(
+                                buildAnnotatedString {
+                                    append(short)
+                                    withStyle(SpanStyle(color = Muted, fontWeight = FontWeight.Medium)) { append(" / $total") }
+                                },
+                                fontFamily = Grotesk, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
-
-                Column(Modifier.fillMaxWidth().glass().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Info("File name", item.fileName, first = true)
-                    Info("Source", host)
-                    Info("Folder", "Download")
-                    if (segments.isNotEmpty()) Info("Resume support", if (item.resumable) "Yes" else "No", valueColor = if (item.resumable) Lime else Amber)
+                if (item.status == Status.FAILED) {
+                    Text(item.error ?: "Failed", Modifier.padding(top = 12.dp), color = Danger, fontSize = 13.sp)
                 }
-                Spacer(Modifier.height(4.dp))
             }
 
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val label = when (item.status) {
-                    Status.ACTIVE, Status.QUEUED -> "Pause"
-                    Status.PAUSED -> "Resume"
-                    Status.FAILED -> "Retry"
-                    else -> "Open"
+            if (active) {
+                Column(Modifier.fillMaxWidth().card().padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Last minute", color = Muted, fontSize = 12.sp)
+                        Text("peak ${formatBytes(history.maxOrNull() ?: 0)}/s", color = Muted, fontSize = 12.sp)
+                    }
+                    AreaChart(
+                        history,
+                        Modifier.fillMaxWidth().padding(top = 10.dp).height(64.dp)
+                            .semantics { contentDescription = "Speed over the last minute" }
+                    )
                 }
-                val icon = when (item.status) {
-                    Status.ACTIVE, Status.QUEUED -> Icons.Filled.Pause
-                    Status.PAUSED -> Icons.Filled.PlayArrow
-                    Status.FAILED -> Icons.Filled.Refresh
-                    else -> Icons.AutoMirrored.Filled.OpenInNew
+            }
+
+            if (!done && segments.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            if (segments.size == 1) "1 thread" else "${segments.size} threads",
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text("segments", color = Muted, fontSize = 12.sp)
+                    }
+                    segments.chunked(8).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { segment ->
+                                val part = if (segment.length > 0) segment.done.toFloat() / segment.length else 0f
+                                Box(
+                                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp)).background(Track),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth().fillMaxHeight(part.coerceIn(0f, 1f))
+                                            .background(Brush.verticalGradient(listOf(Lime, Mint)))
+                                    )
+                                }
+                            }
+                            // Keep bar widths equal when the last row is short.
+                            repeat(8 - row.size) { Box(Modifier.weight(1f)) }
+                        }
+                    }
                 }
-                PrimaryButton(label, onAction, Modifier.weight(1f), icon = icon)
-                SquareAction(Icons.Outlined.ContentCopy, "Copy link", TextMain, Glass, Hair) {
+            }
+
+            Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Info("File name", item.fileName)
+                ThinDivider()
+                Info("Source", host)
+                ThinDivider()
+                Info("Folder", "Download")
+                if (segments.isNotEmpty()) {
+                    ThinDivider()
+                    Info("Resume support", if (item.resumable) "Yes" else "No", if (item.resumable) Lime else Amber)
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val (label, icon) = when (item.status) {
+                Status.ACTIVE, Status.QUEUED -> "Pause" to Icons.Filled.Pause
+                Status.PAUSED -> "Resume" to Icons.Filled.PlayArrow
+                Status.FAILED -> "Retry" to Icons.Filled.Refresh
+                else -> "Open" to Icons.Filled.NorthEast
+            }
+            LimeButton(label, Modifier.weight(1f), icon = icon, onClick = onAction)
+            SquareButton(
+                size = 56.dp,
+                onClick = {
                     context.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("Download link", item.url))
                     // Android 13+ shows its own "copied" confirmation.
@@ -255,62 +221,27 @@ fun DetailScreen(
                         Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
                     }
                 }
-                SquareAction(Icons.Outlined.Delete, "Delete", Danger, Danger.copy(alpha = 0.10f), Danger.copy(alpha = 0.22f), onDelete)
-            }
+            ) { Icon(Icons.Outlined.ContentCopy, "Copy link") }
+            SquareButton(
+                onClick = onDelete, size = 56.dp,
+                color = Danger.copy(alpha = 0.1f), border = Danger.copy(alpha = 0.22f)
+            ) { Icon(Icons.Outlined.Delete, "Delete", tint = Danger) }
         }
     }
 }
 
 @Composable
-private fun SquareAction(
-    icon: ImageVector,
-    description: String,
-    tint: Color,
-    background: Color,
-    borderColor: Color,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier
-            .size(56.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(background)
-            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(20.dp)) }
-}
-
-@Composable
-private fun Stat(label: String, value: String, valueColor: Color = TextMain, small: Boolean = false, suffix: String = "") {
+private fun Stat(label: String, value: @Composable () -> Unit) {
     Column {
         SectionLabel(label)
-        Text(
-            buildAnnotatedString {
-                append(value)
-                if (suffix.isNotEmpty()) {
-                    withStyle(SpanStyle(color = Muted, fontWeight = FontWeight.Medium)) { append(suffix) }
-                }
-            },
-            color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontSize = if (small) 17.sp else 22.sp, fontWeight = FontWeight.Bold, fontFamily = Display
-        )
+        value()
     }
 }
 
 @Composable
-private fun Info(label: String, value: String, first: Boolean = false, valueColor: Color = TextMain) {
-    Column {
-        if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
-        Row(
-            Modifier.fillMaxWidth().height(36.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, Modifier.padding(end = 16.dp), color = Muted, fontSize = 13.sp)
-            Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = valueColor)
-        }
+private fun Info(label: String, value: String, color: Color = TextMain) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, Modifier.padding(end = 16.dp), color = Muted, fontSize = 13.sp)
+        Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, color = color, fontSize = 13.sp)
     }
 }
-
-const val SPEED_POINTS = 60

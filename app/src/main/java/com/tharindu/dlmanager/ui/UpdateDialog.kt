@@ -1,207 +1,156 @@
 package com.tharindu.dlmanager.ui
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import com.tharindu.dlmanager.BuildConfig
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tharindu.dlmanager.BuildConfig
 import com.tharindu.dlmanager.download.formatBytes
+import com.tharindu.dlmanager.update.Release
 import com.tharindu.dlmanager.update.UpdateState
 import com.tharindu.dlmanager.update.Updater
 
-/** Release notes are Markdown; show them as plain text. */
-private fun plain(notes: String) = notes.lines().joinToString("\n") {
-    it.replace("**", "").replace("`", "").replace(Regex("^(#+|>)\\s*"), "")
-}
+private data class NoteLine(val text: String, val bullet: Boolean)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Release notes are Markdown: keep headings and bullets, drop the install instructions. */
+private fun noteLines(notes: String): List<NoteLine> =
+    notes.lines()
+        .map { it.trim() }
+        .takeWhile { !(it.startsWith("#") && it.contains("install", ignoreCase = true)) }
+        .filter { it.isNotEmpty() && !it.startsWith(">") }
+        // The sheet already says "What's new".
+        .filterNot { it.startsWith("#") && it.contains("what's new", ignoreCase = true) }
+        .map {
+            val bullet = it.startsWith("- ") || it.startsWith("* ")
+            val text = if (bullet) it.drop(2) else it.trimStart('#', ' ')
+            NoteLine(text.replace("**", "").replace("`", ""), bullet)
+        }
+
+/** The in-app updater, shown as a bottom sheet. */
 @Composable
 fun UpdateDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val state by Updater.state.collectAsStateWithLifecycle()
     val current = state
-    val ready = current is UpdateState.Ready
-    val release = when (current) {
+    val release: Release? = when (current) {
         is UpdateState.Available -> current.release
         is UpdateState.Downloading -> current.release
         is UpdateState.Ready -> current.release
         else -> null
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CardColor,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(20.dp)).background(Lime.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (ready) Icons.Outlined.Check else Icons.Outlined.ArrowUpward,
-                        contentDescription = null, tint = Lime, modifier = Modifier.size(28.dp)
-                    )
-                }
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(
-                        when (current) {
-                            is UpdateState.Available -> "Update available"
-                            is UpdateState.Downloading -> "Downloading"
-                            is UpdateState.Ready -> "Ready to install"
-                            else -> "Updates"
-                        },
-                        fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Display
-                    )
-                    if (release != null) {
-                        Text(
-                            buildAnnotatedString {
-                                append("v${BuildConfig.VERSION_NAME} \u2192 ")
-                                withStyle(SpanStyle(color = Lime, fontWeight = FontWeight.SemiBold)) {
-                                    append("v${release.version}")
+    AppSheet(onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Filled.Publish, if (current is UpdateState.Failed) Danger else Lime, size = 56.dp)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                SheetTitle(
+                    when (current) {
+                        is UpdateState.Available -> "Update available"
+                        is UpdateState.Downloading -> "Downloading"
+                        is UpdateState.Ready -> "Ready to install"
+                        is UpdateState.Failed -> "Update failed"
+                        UpdateState.UpToDate -> "You're up to date"
+                        else -> "Checking…"
+                    }
+                )
+                Text(
+                    buildAnnotatedString {
+                        append("v${BuildConfig.VERSION_NAME}")
+                        if (release != null) {
+                            append(" → ")
+                            withStyle(SpanStyle(color = Lime, fontWeight = FontWeight.Bold)) { append("v${release.version}") }
+                            append(" · ${formatBytes(release.size)}")
+                        }
+                    },
+                    color = Muted, fontSize = 13.sp
+                )
+            }
+        }
+
+        when (current) {
+            is UpdateState.Available -> {
+                val lines = noteLines(current.release.notes)
+                if (lines.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().card(24.dp, FieldColor).padding(16.dp)) {
+                        SectionLabel("What's new", Modifier.padding(bottom = 4.dp))
+                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            lines.forEach { line ->
+                                if (line.bullet) {
+                                    Row(Modifier.padding(top = 10.dp)) {
+                                        Box(Modifier.padding(top = 6.dp).size(7.dp).clip(CircleShape).background(Lime))
+                                        Text(line.text, Modifier.padding(start = 12.dp), fontSize = 14.sp)
+                                    }
+                                } else {
+                                    Text(line.text, Modifier.padding(top = 12.dp), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                append(" \u00B7 ${formatBytes(release.size)}")
-                            },
-                            color = Muted, fontSize = 13.sp
-                        )
+                            }
+                        }
                     }
                 }
             }
+            is UpdateState.Downloading -> {
+                Column(Modifier.fillMaxWidth().card(24.dp, FieldColor).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinearProgressIndicator(
+                        progress = { current.received.toFloat() / current.release.size.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Lime,
+                        trackColor = Track
+                    )
+                    Text("${formatBytes(current.received)} of ${formatBytes(current.release.size)}", color = Muted, fontSize = 13.sp)
+                }
+            }
+            is UpdateState.Ready -> Text("Your downloads and settings are kept.", color = Muted)
+            is UpdateState.Failed -> Text(current.message, color = Danger)
+            UpdateState.UpToDate -> Text("You have the latest version.", color = Muted)
+            UpdateState.Idle, UpdateState.Checking -> LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Track
+            )
+        }
 
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when (current) {
                 is UpdateState.Available -> {
-                    val lines = plain(current.release.notes).lines()
-                        .map { it.trim().removePrefix("-").removePrefix("*").trim() }
-                        .filter { it.isNotEmpty() }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 300.dp)
-                            .glass()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SectionLabel("What's new")
-                        lines.forEach { line ->
-                            Row(verticalAlignment = Alignment.Top) {
-                                Box(Modifier.padding(top = 7.dp).size(8.dp).clip(CircleShape).background(Lime))
-                                Text(line, Modifier.padding(start = 12.dp), fontSize = 14.sp, lineHeight = 20.sp, color = TextMain.copy(alpha = 0.92f))
-                            }
-                        }
-                    }
+                    GhostButton("Later", Modifier.weight(1f), onClick = onDismiss)
+                    LimeButton("Update", Modifier.weight(2.1f)) { Updater.download(context, current.release) }
                 }
                 is UpdateState.Downloading -> {
-                    val fraction = (current.received.toFloat() / current.release.size.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    Column(
-                        Modifier.fillMaxWidth().glass().padding(horizontal = 16.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    "${(fraction * 100).toInt()}",
-                                    fontSize = 48.sp, fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-1.5).sp, fontFamily = Display
-                                )
-                                Text(
-                                    "%", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(start = 2.dp, bottom = 9.dp)
-                                )
-                            }
-                            Text(
-                                "${formatBytes(current.received)} / ${formatBytes(current.release.size)}",
-                                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 9.dp)
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                            color = Lime,
-                            trackColor = Track
-                        )
-                    }
+                    GhostButton("Cancel", Modifier.weight(1f), color = Danger) { Updater.cancel(); onDismiss() }
+                    GhostButton("Hide", Modifier.weight(2.1f), onClick = onDismiss)
                 }
-                is UpdateState.Ready -> Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CardShape)
-                        .background(Lime.copy(alpha = 0.07f))
-                        .border(1.dp, Lime.copy(alpha = 0.18f), CardShape)
-                        .padding(horizontal = 16.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Download finished", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Tap Install to finish. Your downloads and settings are kept.", color = Muted, fontSize = 14.sp)
+                is UpdateState.Ready -> {
+                    GhostButton("Later", Modifier.weight(1f), onClick = onDismiss)
+                    LimeButton("Install", Modifier.weight(2.1f)) { Updater.install(context, current.file) }
                 }
-                is UpdateState.Failed -> Text(current.message, color = Danger, fontSize = 14.sp)
-                UpdateState.UpToDate -> Text("You have the latest version.", color = Muted)
-                UpdateState.Idle, UpdateState.Checking -> Text("Checking\u2026", color = Muted)
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (current) {
-                    is UpdateState.Available -> {
-                        GhostButton("Later", onDismiss)
-                        PrimaryButton("Update", { Updater.download(context, current.release) }, Modifier.weight(1f))
-                    }
-                    is UpdateState.Downloading -> {
-                        GhostButton("Cancel", { Updater.cancel() })
-                        PrimaryButton("Close", onDismiss, Modifier.weight(1f))
-                    }
-                    is UpdateState.Ready -> {
-                        GhostButton("Close", onDismiss)
-                        PrimaryButton("Install", { Updater.install(context, current.file) }, Modifier.weight(1f))
-                    }
-                    is UpdateState.Failed -> {
-                        GhostButton("Close", onDismiss)
-                        PrimaryButton("Retry", { Updater.check() }, Modifier.weight(1f))
-                    }
-                    else -> GhostButton("Close", onDismiss, Modifier.weight(1f))
+                is UpdateState.Failed -> {
+                    GhostButton("Close", Modifier.weight(1f), onClick = onDismiss)
+                    LimeButton("Retry", Modifier.weight(2.1f)) { Updater.check() }
                 }
+                else -> GhostButton("Close", Modifier.weight(1f), onClick = onDismiss)
             }
         }
     }
