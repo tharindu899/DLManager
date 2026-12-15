@@ -45,7 +45,11 @@ fun BookmarksSheet(
 ) {
     var deleting by remember { mutableStateOf<Bookmark?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CardColor) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = CardColor,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+    ) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

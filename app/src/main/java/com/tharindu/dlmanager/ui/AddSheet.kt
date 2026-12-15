@@ -1,5 +1,36 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import com.tharindu.dlmanager.download.Scheduler
 import com.tharindu.dlmanager.data.Prefs
@@ -87,7 +118,8 @@ fun AddSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CardColor
+        containerColor = CardColor,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         Column(
             Modifier
@@ -97,17 +129,56 @@ fun AddSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("New download", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Link") }, singleLine = true)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("New download", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
+                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close", tint = Muted) }
+            }
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Lime.copy(alpha = 0.5f),
+                unfocusedBorderColor = Hair,
+                focusedContainerColor = Glass,
+                unfocusedContainerColor = Glass,
+                cursorColor = Lime,
+                focusedLabelColor = Lime,
+                unfocusedLabelColor = Muted
+            )
+            OutlinedTextField(
+                url, { url = it }, Modifier.fillMaxWidth(),
+                label = { Text("Link") }, singleLine = true,
+                shape = RoundedCornerShape(18.dp), colors = fieldColors,
+                leadingIcon = { Icon(Icons.Outlined.Link, null, tint = Lime) }
+            )
             OutlinedTextField(
                 name, { name = it; nameEdited = true }, Modifier.fillMaxWidth(),
-                label = { Text("File name") }, singleLine = true
+                label = { Text("File name") }, singleLine = true,
+                shape = RoundedCornerShape(18.dp), colors = fieldColors,
+                leadingIcon = { Icon(Icons.Outlined.Description, null, tint = Muted) }
             )
             val info = probe
             when {
                 info != null -> {
                     val size = if (info.total > 0) formatBytes(info.total) else "Unknown size"
-                    Text("$size · ${formatBytes(Storage.freeBytes(context))} free", color = Muted, fontSize = 13.sp)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Lime.copy(alpha = 0.07f))
+                            .border(1.dp, Lime.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(Lime.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Outlined.Check, null, tint = Lime, modifier = Modifier.size(20.dp)) }
+                        Column(Modifier.padding(start = 14.dp)) {
+                            Text(size, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
+                            Text(
+                                "${formatBytes(Storage.freeBytes(context))} free" + if (info.resumable) " · resume supported" else "",
+                                color = Muted, fontSize = 12.sp
+                            )
+                        }
+                    }
                     if (info.contentType == "text/html") {
                         Text("This link is a web page, not a file.", color = Amber, fontSize = 13.sp)
                     }
@@ -117,40 +188,64 @@ fun AddSheet(
                 }
                 message.isNotEmpty() -> Text(message, color = Muted, fontSize = 13.sp)
             }
-            Text("Threads", color = Muted, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Threads", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("more threads, more speed", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Row(
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 listOf(4, 8, 16, 32).forEach { n ->
-                    FilterChip(
-                        selected = threads == n,
-                        onClick = { threads = n },
-                        label = { Text("$n") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Lime, selectedLabelColor = OnLime
+                    val selected = threads == n
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) Lime else Color.Transparent)
+                            .clickable { threads = n },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "$n", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (selected) OnLime else TextMain.copy(alpha = 0.8f)
                         )
-                    )
+                    }
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledIconToggleButton(
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(Amber.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Outlined.Schedule, null, tint = Amber, modifier = Modifier.size(20.dp)) }
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text("Schedule for later", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Runs ${Scheduler.label(prefs.startHour)} to ${Scheduler.label(prefs.endHour)}",
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+                Switch(
                     checked = scheduled,
                     onCheckedChange = { scheduled = it },
-                    modifier = Modifier.size(52.dp)
-                ) { Icon(Icons.Outlined.Schedule, "Schedule") }
-                Button(
-                    onClick = { onDownload(link, Engine.sanitize(name), threads, sent, scheduled) },
-                    enabled = info != null && name.isNotBlank(),
-                    modifier = Modifier.weight(1f).height(52.dp)
-                ) { Text(if (scheduled) "Schedule" else "Download") }
-            }
-            if (scheduled) {
-                Text(
-                    "Runs from ${Scheduler.label(prefs.startHour)} to ${Scheduler.label(prefs.endHour)}",
-                    color = Muted, fontSize = 13.sp
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = OnLime, checkedTrackColor = Lime,
+                        uncheckedThumbColor = TextMain, uncheckedTrackColor = GlassStrong,
+                        uncheckedBorderColor = Color.Transparent
+                    )
                 )
             }
+            PrimaryButton(
+                text = if (scheduled) "Schedule" else "Download",
+                onClick = { onDownload(link, Engine.sanitize(name), threads, sent, scheduled) },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Outlined.FileDownload,
+                enabled = info != null && name.isNotBlank()
+            )
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.DownloadService
@@ -26,6 +27,8 @@ fun DeleteDialog(item: Download, onClose: () -> Unit) {
     var deleteFile by remember(item.id) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose,
+        containerColor = CardColor,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
         title = { Text("Delete download?") },
         text = {
             Column {

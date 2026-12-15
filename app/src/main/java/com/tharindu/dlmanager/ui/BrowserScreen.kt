@@ -1,5 +1,17 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
@@ -184,37 +196,59 @@ fun BrowserScreen(
 
     Column(Modifier.fillMaxSize().background(Ground).systemBarsPadding().imePadding()) {
         if (!standalone) {
-            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close browser") }
-                OutlinedTextField(
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconChip(Icons.Filled.Close, "Close browser", onClose)
+                BasicTextField(
                     value = address,
                     onValueChange = { address = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    shape = RoundedCornerShape(28.dp),
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            if (saved) {
-                                removing = true
-                            } else {
-                                val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
-                                store.add(Bookmark(pageUrl, title))
-                                bookmarks = store.all()
-                            }
-                        }) {
-                            if (saved) Icon(Icons.Filled.Star, "Remove bookmark", tint = Lime)
-                            else Icon(Icons.Outlined.StarOutline, "Add bookmark")
-                        }
-                    },
+                    textStyle = TextStyle(color = TextMain, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Lime),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = {
                         focus.clearFocus()
                         webView?.loadUrl(toUrl(address))
-                    })
+                    }),
+                    decorationBox = { inner ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
+                                .padding(start = 14.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Outlined.Lock, null,
+                                tint = if (pageUrl.startsWith("https")) Lime else Muted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) { inner() }
+                            IconButton(onClick = {
+                                if (saved) {
+                                    removing = true
+                                } else {
+                                    val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
+                                    store.add(Bookmark(pageUrl, title))
+                                    bookmarks = store.all()
+                                }
+                            }) {
+                                if (saved) Icon(Icons.Filled.Star, "Remove bookmark", tint = Amber)
+                                else Icon(Icons.Outlined.StarOutline, "Add bookmark", tint = Muted)
+                            }
+                        }
+                    }
                 )
                 Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    IconChip(Icons.Filled.MoreVert, "More", { menuOpen = true })
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Raised) {
                         DropdownMenuItem(
                             text = { Text("Reload") },
                             leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -235,7 +269,7 @@ fun BrowserScreen(
             }
         }
         if (loadProgress in 1..99) {
-            LinearProgressIndicator(progress = { loadProgress / 100f }, modifier = Modifier.fillMaxWidth(), trackColor = Track)
+            LinearProgressIndicator(progress = { loadProgress / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Lime, trackColor = Track)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
@@ -320,6 +354,7 @@ fun BrowserScreen(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                     containerColor = Lime,
                     contentColor = OnLime,
+                    shape = RoundedCornerShape(20.dp),
                     icon = { Icon(Icons.Filled.Download, "Found files") },
                     text = { Text("${found.size}") }
                 )
@@ -390,7 +425,11 @@ fun BrowserScreen(
     }
 
     if (showFound) {
-        ModalBottomSheet(onDismissRequest = { showFound = false }, containerColor = CardColor) {
+        ModalBottomSheet(
+            onDismissRequest = { showFound = false },
+            containerColor = CardColor,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        ) {
             Column(
                 Modifier
                     .verticalScroll(rememberScrollState())
@@ -398,7 +437,19 @@ fun BrowserScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("${found.size} files found", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Found on this page", Modifier.weight(1f),
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Display
+                    )
+                    Text(
+                        "${found.size} files", color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Lime.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
                 found.forEach { url ->
                     val headers = remember(url) { headersFor(url) }
                     val size by produceState("…", url) {
@@ -411,21 +462,40 @@ fun BrowserScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Raised)
+                            .glass(RoundedCornerShape(22.dp))
                             .clickable {
                                 showFound = false
                                 onDownload(url, headers)
                             }
-                            .heightIn(min = 52.dp)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .heightIn(min = 68.dp)
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            Engine.fileName(null, url), Modifier.weight(1f).padding(end = 12.dp),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp
-                        )
-                        Text(size, color = Muted, fontSize = 13.sp)
+                        val audio = extension(url) in setOf("mp3", "m4a", "aac", "flac", "ogg", "wav")
+                        val tint = if (audio) Amber else Sky
+                        Box(
+                            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (audio) Icons.Outlined.MusicNote else Icons.Outlined.Movie, null,
+                                tint = tint, modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                Engine.fileName(null, url),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                (if (audio) "Audio" else "Video") + " · " + size,
+                                color = Muted, fontSize = 12.sp
+                            )
+                        }
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(Lime),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Outlined.FileDownload, "Download", tint = OnLime, modifier = Modifier.size(20.dp)) }
                     }
                 }
                 if (streams) {
