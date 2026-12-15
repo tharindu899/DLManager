@@ -13,6 +13,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -82,6 +83,13 @@ class DownloadService : Service() {
         wakeLock.setReferenceCounted(false)
         onWifi = isWifi(connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) })
         connectivity.registerDefaultNetworkCallback(networkCallback)
+        // Combined speed for the home screen graph, one sample per second.
+        scope.launch {
+            while (true) {
+                delay(1_000)
+                totalHistory.update { (it + speeds.value.values.sum()).takeLast(60) }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -95,6 +103,7 @@ class DownloadService : Service() {
                     ACTION_PAUSE -> { dao.pause(id); jobs[id]?.cancel() }
                     ACTION_PAUSE_ALL -> { dao.pauseAll(); jobs.values.forEach { it.cancel() } }
                     ACTION_RESUME -> dao.queue(id)
+                    ACTION_RESUME_ALL -> dao.resumeAll()
                     ACTION_REMOVE -> remove(id, deleteFile)
                     ACTION_SCHEDULE_START -> dao.startScheduled()
                     ACTION_SCHEDULE_STOP -> {
@@ -159,6 +168,9 @@ class DownloadService : Service() {
 
     private suspend fun run(id: Long) {
         var segments: List<Segment> = emptyList()
+        // Bytes and time already added to the statistics.
+        var counted = 0L
+        var mark = SystemClock.elapsedRealtime()
         try {
             val item = dao.get(id) ?: return
             val part = Storage.partFile(this, id)
@@ -167,17 +179,21 @@ class DownloadService : Service() {
             var etag = item.etag
             val headers = RequestHeaders.decode(item.headers)
             if (!part.exists()) segments.forEach { it.done = 0 }
+            counted = segments.sumOf { it.done }
 
             coroutineScope {
                 val ticker = launch {
-                    var last = segments.sumOf { it.done }
                     while (true) {
                         delay(1_000)
                         val done = segments.sumOf { it.done }
-                        val rate = (done - last).coerceAtLeast(0)
+                        val rate = (done - counted).coerceAtLeast(0)
                         speeds.update { it + (id to rate) }
                         history.update { it + (id to (it[id].orEmpty() + rate).takeLast(60)) }
-                        last = done
+                        counted = done
+                        prefs.addTodayBytes(rate)
+                        val now = SystemClock.elapsedRealtime()
+                        dao.addTime(id, now - mark, rate)
+                        mark = now
                         // Before the server is probed there is no plan to save.
                         if (segments.isNotEmpty()) dao.progress(id, done, Segment.encode(segments))
                         foreground()
@@ -222,6 +238,9 @@ class DownloadService : Service() {
             dao.fail(id, e.message ?: e.javaClass.simpleName)
         } finally {
             withContext(NonCancellable) {
+                // The part of a second after the last tick.
+                prefs.addTodayBytes(segments.sumOf { it.done } - counted)
+                dao.addTime(id, SystemClock.elapsedRealtime() - mark, 0)
                 if (segments.isNotEmpty()) {
                     val current = dao.get(id)
                     if (current != null && current.status != Status.DONE) {
@@ -271,6 +290,7 @@ class DownloadService : Service() {
         speeds.value = emptyMap()
         history.value = emptyMap()
         scope.cancel()
+        totalHistory.value = emptyList()
         super.onDestroy()
     }
 
@@ -283,6 +303,7 @@ class DownloadService : Service() {
         const val ACTION_PAUSE = "pause"
         const val ACTION_PAUSE_ALL = "pauseAll"
         const val ACTION_RESUME = "resume"
+        const val ACTION_RESUME_ALL = "resumeAll"
         const val ACTION_REMOVE = "remove"
         const val ACTION_SCHEDULE_START = "scheduleStart"
         const val ACTION_SCHEDULE_STOP = "scheduleStop"
@@ -292,6 +313,9 @@ class DownloadService : Service() {
 
         /** Recent speeds for each running download, one per second. */
         val history = MutableStateFlow<Map<Long, List<Long>>>(emptyMap())
+
+        /** Recent speed of all downloads together. */
+        val totalHistory = MutableStateFlow<List<Long>>(emptyList())
 
         fun send(context: Context, action: String, id: Long = -1, deleteFile: Boolean = false) {
             val intent = Intent(context, DownloadService::class.java)

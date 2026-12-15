@@ -1,52 +1,18 @@
 package com.tharindu.dlmanager.ui
 
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import android.widget.Toast
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.tharindu.dlmanager.download.Scheduler
-import com.tharindu.dlmanager.data.Prefs
-import com.tharindu.dlmanager.BuildConfig
-import com.tharindu.dlmanager.update.UpdateState
-import com.tharindu.dlmanager.update.Updater
-import androidx.compose.ui.platform.LocalWindowInfo
-import android.content.Context
 import android.Manifest
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tharindu.dlmanager.data.AppDatabase
-import com.tharindu.dlmanager.data.Download
-import com.tharindu.dlmanager.download.DownloadService
-import com.tharindu.dlmanager.download.addDownload
-import com.tharindu.dlmanager.download.Storage
-import com.tharindu.dlmanager.download.formatBytes
-import com.tharindu.dlmanager.download.formatTime
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,48 +20,66 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tharindu.dlmanager.BuildConfig
+import com.tharindu.dlmanager.data.AppDatabase
+import com.tharindu.dlmanager.data.Bookmarks
+import com.tharindu.dlmanager.data.Download
+import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.data.Status
+import com.tharindu.dlmanager.download.DownloadService
+import com.tharindu.dlmanager.download.Scheduler
+import com.tharindu.dlmanager.download.Segment
+import com.tharindu.dlmanager.download.Storage
+import com.tharindu.dlmanager.download.addDownload
+import com.tharindu.dlmanager.download.formatBytes
+import com.tharindu.dlmanager.download.formatPair
+import com.tharindu.dlmanager.download.formatTime
+import com.tharindu.dlmanager.download.formatWhen
+import com.tharindu.dlmanager.update.UpdateState
+import com.tharindu.dlmanager.update.Updater
+import kotlinx.coroutines.launch
 
 private enum class Filter(val label: String, val matches: (String) -> Boolean) {
     ALL("All", { true }), ACTIVE("Active", { it != Status.DONE }), DONE("Done", { it == Status.DONE })
@@ -110,16 +94,20 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     val flow = remember { dao.observe() }
     val items by flow.collectAsStateWithLifecycle(emptyList<Download>())
     val speeds by DownloadService.speeds.collectAsStateWithLifecycle()
+    val history by DownloadService.history.collectAsStateWithLifecycle()
+    val totalHistory by DownloadService.totalHistory.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var addHeaders by rememberSaveable { mutableStateOf("") }
-    var browsing by rememberSaveable { mutableStateOf(false) }
+    // The page the browser was opened on; null while it is closed.
+    var browseUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    val prefs = remember { Prefs(context) }
-    val focused = LocalWindowInfo.current.isWindowFocused
+    var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    var askPause by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val history by DownloadService.history.collectAsStateWithLifecycle()
+    val prefs = remember { Prefs(context) }
+    val focused = LocalWindowInfo.current.isWindowFocused
     val listState = rememberLazyListState()
     val visible = items.filter { filter.matches(it.status) }
 
@@ -142,22 +130,25 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         Unit
     }
 
+    fun openAdd(url: String) {
+        addHeaders = ""
+        addUrl = url
+    }
+
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
-            addHeaders = ""
-            addUrl = sharedUrl
+            openAdd(sharedUrl)
             onSharedUrlUsed()
         }
     }
 
     // Android only lets the focused app read the clipboard.
     LaunchedEffect(focused) {
-        if (!focused || !prefs.catchLinks || addUrl != null || browsing) return@LaunchedEffect
+        if (!focused || !prefs.catchLinks || addUrl != null || browseUrl != null) return@LaunchedEffect
         val link = clipboardLink(context)
         if (link != prefs.lastCaughtLink && looksLikeFile(link)) {
             prefs.lastCaughtLink = link
-            addHeaders = ""
-            addUrl = link
+            openAdd(link)
         }
     }
 
@@ -175,7 +166,11 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
         }
     }
 
+    val running = items.any { it.status == Status.ACTIVE || it.status == Status.QUEUED }
+    val paused = items.any { it.status == Status.PAUSED && !it.scheduled }
     val detail = items.firstOrNull { it.id == detailId }
+    val page = browseUrl
+
     if (detail != null) {
         DetailScreen(
             item = detail,
@@ -196,136 +191,100 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
                 }
             }
         })
-    } else if (browsing) {
-        BrowserScreen(onClose = { browsing = false }) { url, headers ->
+    } else if (page != null) {
+        BrowserScreen(onClose = { browseUrl = null }, startUrl = page) { url, headers ->
             addHeaders = headers
             addUrl = url
         }
     } else {
-        val totalSpeed = speeds.values.sum()
-        val trend = remember(history) { totalHistory(history) }
-        val activeCount = items.count { it.status == Status.ACTIVE }
-        Box(Modifier.fillMaxSize().ambientGlow(x = 0.75f, y = 150.dp)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Lime),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Outlined.FileDownload, null, tint = OnLime, modifier = Modifier.size(20.dp)) }
-                    Text("Downloads", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
-                    IconChip(Icons.Outlined.Language, "Browser", { browsing = true })
-                }
-                Spacer(Modifier.height(16.dp))
-                HeroCard(
-                    speed = totalSpeed,
-                    active = activeCount,
-                    trend = trend,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+        Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
+            Header(
+                running = running,
+                paused = paused,
+                focused = focused,
+                onTheme = {
+                    val next = if (C.dark) "day" else "dark"
+                    prefs.theme = next
+                    AppTheme.mode = next
+                },
+                onPauseAll = { askPause = true }
+            )
+            if (items.isEmpty()) {
+                Empty(
+                    Modifier.weight(1f),
+                    onPaste = { openAdd(clipboardLink(context)) },
+                    onBrowse = { browseUrl = HOME_PAGE }
                 )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier
-                        .padding(horizontal = 16.dp)
-                        .fillMaxWidth()
-                        .glass(RoundedCornerShape(16.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Filter.entries.forEach { f ->
-                        val selected = filter == f
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Lime else Color.Transparent)
-                                .clickable { filter = f },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "${f.label} ${items.count { f.matches(it.status) }}",
-                                color = if (selected) OnLime else TextMain.copy(alpha = 0.8f),
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                            )
+                    item(key = "speed") {
+                        SpeedCard(speeds.values.sum(), totalHistory, items, prefs.todayBytes())
+                    }
+                    item(key = "filter") {
+                        Tabs(Filter.entries, filter, { filter = it }) { f ->
+                            "${f.label} ${items.count { f.matches(it.status) }}"
                         }
                     }
-                }
-                if (visible.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("Nothing here yet", color = Muted, fontSize = 14.sp)
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    Brush.verticalGradient(0.82f to Color.Black, 1f to Color.Transparent),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            },
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(visible, key = { it.id }) { item ->
-                            DownloadRow(
-                                item = item,
-                                speed = speeds[item.id] ?: 0,
-                                onOpen = { detailId = item.id },
-                                onDelete = { deleting = item },
-                                onAction = { act(item) }
-                            )
+                    if (visible.isEmpty()) {
+                        item(key = "empty") {
+                            Txt("Nothing in this list.", Modifier.padding(8.dp), color = C.sub)
                         }
+                    }
+                    items(visible, key = { it.id }) { item ->
+                        DownloadRow(
+                            item = item,
+                            speed = speeds[item.id] ?: 0,
+                            onOpen = { detailId = item.id },
+                            onDelete = { deleting = item },
+                            onAction = { act(item) }
+                        )
                     }
                 }
             }
-
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                    .fillMaxWidth()
-                    .height(64.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .shadow(12.dp, RoundedCornerShape(32.dp))
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(Color(0xFF1C2028))
-                        .border(1.dp, Hair, RoundedCornerShape(32.dp))
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NavItem(Icons.Outlined.FileDownload, "Downloads", selected = true) {}
-                    NavItem(Icons.Outlined.Language, "Browser", selected = false) { browsing = true }
-                    NavItem(Icons.Outlined.Tune, "Settings", selected = false) { settingsOpen = true }
-                }
-                Box(
-                    Modifier
-                        .size(64.dp)
-                        .shadow(14.dp, CircleShape, ambientColor = Lime.copy(alpha = 0.35f), spotColor = Lime.copy(alpha = 0.35f))
-                        .clip(CircleShape)
-                        .background(Lime)
-                        .clickable {
-                            addHeaders = ""
-                            addUrl = clipboardLink(context)
-                        },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.Add, contentDescription = "Add download", tint = OnLime, modifier = Modifier.size(28.dp)) }
-            }
+            NavBar(
+                onDownloads = { scope.launch { listState.animateScrollToItem(0) } },
+                onBrowser = { browseUrl = HOME_PAGE },
+                onAdd = { openAdd(clipboardLink(context)) },
+                onBookmarks = { showBookmarks = true },
+                onSettings = { settingsOpen = true }
+            )
         }
+    }
+
+    if (showBookmarks) {
+        val store = remember { Bookmarks(context) }
+        var bookmarks by remember { mutableStateOf(store.all()) }
+        BookmarksSheet(
+            items = bookmarks,
+            onOpen = {
+                showBookmarks = false
+                browseUrl = it.url
+            },
+            onDelete = {
+                store.remove(it.url)
+                bookmarks = store.all()
+            },
+            onDismiss = { showBookmarks = false }
+        )
+    }
+
+    if (askPause) {
+        ConfirmSheet(
+            title = if (running) "Pause all downloads?" else "Resume all downloads?",
+            confirm = if (running) "Pause all" else "Resume all",
+            icon = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            onDismiss = { askPause = false },
+            onConfirm = {
+                val action = if (running) DownloadService.ACTION_PAUSE_ALL else DownloadService.ACTION_RESUME_ALL
+                DownloadService.send(context, action)
+                askPause = false
+            }
+        )
     }
 
     addUrl?.let { initial ->
@@ -353,78 +312,73 @@ private val FILE_TYPES = setOf(
 private fun looksLikeFile(link: String) =
     link.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in FILE_TYPES
 
-/** Total speed over time, summing every running download second by second. */
-private fun totalHistory(history: Map<Long, List<Long>>): List<Long> {
-    val lists = history.values.filter { it.isNotEmpty() }
-    if (lists.isEmpty()) return emptyList()
-    val length = lists.maxOf { it.size }
-    return List(length) { i ->
-        lists.sumOf { list ->
-            val index = i - (length - list.size)
-            if (index >= 0) list[index] else 0L
-        }
+private fun networkName(context: Context): String {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val capabilities = manager.activeNetwork?.let { manager.getNetworkCapabilities(it) } ?: return "Offline"
+    return when {
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+        else -> "Online"
     }
 }
 
 @Composable
-private fun HeroCard(speed: Long, active: Int, trend: List<Long>, modifier: Modifier = Modifier) {
-    val text = formatBytes(speed)
-    val number = text.substringBeforeLast(' ')
-    val unit = text.substringAfterLast(' ', "B")
-    val peak = trend.maxOrNull() ?: 0L
-    Column(
-        modifier
-            .fillMaxWidth()
-            .height(176.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.03f))))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
-            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)
+private fun Header(running: Boolean, paused: Boolean, focused: Boolean, onTheme: () -> Unit, onPauseAll: () -> Unit) {
+    val context = LocalContext.current
+    // Read again when the app comes back to the front.
+    val note = remember(focused, running) {
+        "${formatBytes(Storage.freeBytes(context))} free · ${networkName(context)}"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SectionLabel("Live speed") }
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Lime.copy(alpha = 0.12f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Lime))
-                Spacer(Modifier.width(6.dp))
-                Text("$active active", color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+        Column(Modifier.weight(1f)) {
+            Txt("Downloads", size = 21, weight = FontWeight.ExtraBold)
+            Txt(note, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
         }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Text(number, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFamily = Display)
-            Text(
-                "$unit/s", color = Muted, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            if (peak > 0) {
-                Text(
-                    "peak ${formatBytes(peak)}/s", color = Muted, fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-        }
-        Sparkline(trend, Modifier.fillMaxWidth().weight(1f))
+        IconBtn(
+            if (C.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+            if (C.dark) "Day theme" else "Dark theme",
+            onTheme
+        )
+        IconBtn(
+            if (running || !paused) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            if (running || !paused) "Pause all" else "Resume all",
+            onPauseAll,
+            enabled = running || paused
+        )
     }
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .width(64.dp)
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (selected) Lime.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = label, tint = if (selected) Lime else Muted, modifier = Modifier.size(22.dp))
+private fun SpeedCard(total: Long, history: List<Long>, items: List<Download>, today: Long) {
+    val speed = formatBytes(total)
+    val value = if (total > 0) speed.substringBefore(' ') else "0"
+    val unit = if (total > 0) speed.substringAfter(' ') + "/s" else "KB/s"
+    fun count(status: String) = items.count { it.status == status }.toString()
+    Column(Modifier.fillMaxWidth().card().padding(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Caption("Download speed")
+                Row {
+                    Txt(value, Modifier.alignByBaseline(), size = 28, weight = FontWeight.Bold, mono = true)
+                    Txt(unit, Modifier.alignByBaseline().padding(start = 5.dp), size = 13, color = C.sub, mono = true)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Stat("Active", count(Status.ACTIVE), color = C.acc)
+                Stat("Queued", count(Status.QUEUED))
+                Stat("Done", count(Status.DONE), color = C.ok)
+                Stat("Failed", count(Status.FAILED), color = C.bad)
+            }
+        }
+        Spark(history, Modifier.fillMaxWidth().padding(top = 4.dp).height(34.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt("peak ${formatBytes(history.maxOrNull() ?: 0L)}/s", size = 10, color = C.sub, mono = true)
+            Txt("today ${formatBytes(today)}", size = 10, color = C.sub, mono = true)
+        }
     }
 }
 
@@ -437,81 +391,155 @@ private fun DownloadRow(
     onDelete: () -> Unit,
     onAction: () -> Unit
 ) {
-    val mime = Storage.mime(item.fileName)
-    val ext = item.fileName.substringAfterLast('.', "").lowercase()
-    val (icon, kindTint) = when {
-        mime.startsWith("video/") -> Icons.Outlined.Movie to Sky
-        mime.startsWith("audio/") -> Icons.Outlined.MusicNote to Amber
-        ext == "apk" -> Icons.Outlined.Android to Lime
-        mime.startsWith("text/") || ext == "pdf" -> Icons.Outlined.Description to TextMain
-        else -> Icons.Outlined.Inventory2 to Lime
+    val context = LocalContext.current
+    val kind = fileKind(item.fileName)
+    val color = when (item.status) {
+        Status.PAUSED -> C.warn
+        Status.FAILED -> C.bad
+        Status.DONE -> C.ok
+        Status.QUEUED -> C.sub
+        else -> C.acc
     }
-    val size = if (item.total > 0) formatBytes(item.total) else "?"
-    val amount = if (item.status == Status.DONE) formatBytes(item.total) else "${formatBytes(item.downloaded)} of $size"
-    val state = when (item.status) {
-        Status.DONE -> "Done"
-        Status.QUEUED -> "Queued"
-        Status.PAUSED ->
-            if (item.scheduled) "Scheduled ${Scheduler.label(Prefs(LocalContext.current).startHour)}"
-            else "Paused"
-        Status.FAILED -> item.error ?: "Failed"
-        else ->
-            if (speed > 0) buildString {
-                append("${formatBytes(speed)}/s")
-                if (item.total > 0) append(" · ${formatTime((item.total - item.downloaded) / speed)} left")
-            } else "Starting…"
+    val size = if (item.status == Status.DONE) formatBytes(item.total) else formatPair(item.downloaded, item.total)
+    val percent = when {
+        item.status == Status.DONE -> "100%"
+        item.total > 0 -> "${item.downloaded * 100 / item.total}%"
+        else -> ""
     }
-    val accent = when (item.status) {
-        Status.PAUSED -> Amber
-        Status.FAILED -> Danger
-        Status.QUEUED -> Muted
-        else -> kindTint
+    val starts = if (item.scheduled) "starts ${Scheduler.label(Prefs(context).startHour)}" else null
+    val state: String
+    val extra: String
+    when (item.status) {
+        Status.DONE -> {
+            state = "Done"
+            extra = if (item.finishedAt > 0) formatWhen(item.finishedAt) else ""
+        }
+        Status.QUEUED -> {
+            state = "Queued"
+            extra = "waiting"
+        }
+        Status.PAUSED -> {
+            state = if (item.scheduled) "Scheduled" else "Paused"
+            val threads = Segment.decode(item.segments).size
+            extra = starts ?: if (threads == 1) "1 thread" else if (threads > 1) "$threads threads" else ""
+        }
+        Status.FAILED -> {
+            state = "Failed"
+            extra = item.error ?: ""
+        }
+        else -> {
+            state = if (speed > 0) "${formatBytes(speed)}/s" else "Connecting…"
+            extra = if (speed > 0 && item.total > 0) "${formatTime((item.total - item.downloaded) / speed)} left" else ""
+        }
     }
-    val progress = when {
-        item.status == Status.DONE -> 1f
-        item.total > 0 -> (item.downloaded.toFloat() / item.total).coerceIn(0f, 1f)
-        else -> 0f
-    }
-    val buttonBg = when (item.status) {
-        Status.PAUSED -> Amber
-        Status.FAILED -> Danger
-        else -> GlassStrong
-    }
-    val buttonFg = if (item.status == Status.PAUSED || item.status == Status.FAILED) OnLime else TextMain
 
     Row(
         Modifier
             .fillMaxWidth()
-            .height(88.dp)
-            .glass()
+            .card(14.dp)
             .combinedClickable(onClick = onOpen, onLongClick = onDelete, onLongClickLabel = "Delete")
-            .padding(start = 14.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ProgressRing(progress, accent, Modifier.size(52.dp), strokeWidth = 4.dp) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+        Tile(kind.icon, kind.tint, kind.soft)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Txt(item.fileName, size = 13, weight = FontWeight.ExtraBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt(size, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
+                Txt(percent, size = 11, mono = true, weight = FontWeight.Bold)
+            }
+            SegBar(segmentParts(item), if (item.status == Status.QUEUED) C.acc else color)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Txt(state, size = 11, color = color, mono = true, weight = FontWeight.Bold)
+                Txt(extra, Modifier.weight(1f), size = 11, color = C.sub, mono = true, weight = FontWeight.Medium, align = TextAlign.End)
+            }
         }
-        Column(
-            Modifier.weight(1f).padding(start = 14.dp, end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+        val icon = when (item.status) {
+            Status.ACTIVE, Status.QUEUED -> Icons.Filled.Pause
+            Status.PAUSED -> Icons.Filled.PlayArrow
+            Status.FAILED -> Icons.Filled.Refresh
+            else -> Icons.Filled.NorthEast
+        }
+        val label = when (item.status) {
+            Status.ACTIVE, Status.QUEUED -> "Pause"
+            Status.PAUSED -> "Resume"
+            Status.FAILED -> "Retry"
+            else -> "Open file"
+        }
+        IconBtn(icon, label, onAction, color = C.surf2)
+    }
+}
+
+@Composable
+private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+    ) {
+        Tile(Icons.Filled.Download, C.acc, C.accSoft, size = 76.dp)
+        Txt("No downloads yet", size = 18, weight = FontWeight.ExtraBold)
+        Txt(
+            "Copy a link, share it from another app, or find a file in the browser.",
+            size = 13, weight = FontWeight.Medium, color = C.sub, lines = 3, align = TextAlign.Center
+        )
+        WideButton("Paste a link", Modifier.fillMaxWidth().padding(top = 8.dp), icon = Icons.Outlined.Link, onClick = onPaste)
+        WideButton("Open browser", Modifier.fillMaxWidth(), Kind.GHOST, Icons.Outlined.Language, onClick = onBrowse)
+    }
+}
+
+@Composable
+private fun NavBar(
+    onDownloads: () -> Unit,
+    onBrowser: () -> Unit,
+    onAdd: () -> Unit,
+    onBookmarks: () -> Unit,
+    onSettings: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().background(C.surf)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(item.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(amount, fontSize = 12.sp, color = Muted, maxLines = 1)
-            Text(state, fontSize = 12.sp, color = accent, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NavItem(Icons.Filled.Download, "Downloads", Modifier.weight(1f), C.acc, onDownloads)
+            NavItem(Icons.Outlined.Language, "Browser", Modifier.weight(1f), C.sub, onBrowser)
+            Box(
+                Modifier.size(52.dp).panel(C.acc, C.acc, 16.dp).clickable(role = Role.Button, onClick = onAdd),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(26.dp), tint = C.onAcc) }
+            NavItem(Icons.Outlined.BookmarkBorder, "Bookmarks", Modifier.weight(1f), C.sub, onBookmarks)
+            NavItem(Icons.Outlined.Tune, "Settings", Modifier.weight(1f), C.sub, onSettings)
         }
-        val (actionIcon, actionLabel) = when (item.status) {
-            Status.ACTIVE, Status.QUEUED -> Icons.Filled.Pause to "Pause"
-            Status.PAUSED -> Icons.Filled.PlayArrow to "Resume"
-            Status.FAILED -> Icons.Filled.Refresh to "Retry"
-            else -> Icons.AutoMirrored.Filled.OpenInNew to "Open file"
+    }
+}
+
+/** Icon over a small label, used by both bottom bars. */
+@Composable
+fun NavItem(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier,
+    color: Color,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    badge: String = ""
+) {
+    val tint = if (enabled) color else C.sub.copy(alpha = 0.4f)
+    Box(modifier.height(52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, null, Modifier.size(20.dp), tint = tint)
+            Txt(label, size = 10, weight = FontWeight.ExtraBold, color = tint)
         }
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(buttonBg)
-                .clickable(onClick = onAction),
-            contentAlignment = Alignment.Center
-        ) { Icon(actionIcon, actionLabel, tint = buttonFg, modifier = Modifier.size(20.dp)) }
+        if (badge.isNotEmpty()) {
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 10.dp).panel(C.acc, radius = 8.dp).padding(horizontal = 5.dp)) {
+                Txt(badge, size = 10, weight = FontWeight.Bold, color = C.onAcc, mono = true)
+            }
+        }
     }
 }

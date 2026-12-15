@@ -37,7 +37,12 @@ data class Download(
     val error: String? = null,
     val headers: String = "",
     val scheduled: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Time spent downloading, in milliseconds. */
+    val activeMs: Long = 0,
+    /** Fastest one second sample, in bytes per second. */
+    val peak: Long = 0,
+    val finishedAt: Long = 0
 )
 
 @Dao
@@ -81,20 +86,26 @@ interface DownloadDao {
     @Query("SELECT COUNT(*) FROM downloads WHERE scheduled = 1 AND status != 'DONE'")
     suspend fun scheduledCount(): Int
 
+    @Query("UPDATE downloads SET status = 'QUEUED', error = NULL WHERE status = 'PAUSED' AND scheduled = 0")
+    suspend fun resumeAll()
+
+    @Query("UPDATE downloads SET activeMs = activeMs + :ms, peak = MAX(peak, :rate) WHERE id = :id")
+    suspend fun addTime(id: Long, ms: Long, rate: Long)
+
     @Query("UPDATE downloads SET total = :total, resumable = :resumable, etag = :etag, segments = :segments WHERE id = :id")
     suspend fun setPlan(id: Long, total: Long, resumable: Boolean, etag: String?, segments: String)
 
     @Query("UPDATE downloads SET downloaded = :downloaded, segments = :segments WHERE id = :id")
     suspend fun progress(id: Long, downloaded: Long, segments: String)
 
-    @Query("UPDATE downloads SET status = 'DONE', savedUri = :uri, total = :size, downloaded = :size, error = NULL WHERE id = :id")
-    suspend fun complete(id: Long, uri: String, size: Long)
+    @Query("UPDATE downloads SET status = 'DONE', savedUri = :uri, total = :size, downloaded = :size, error = NULL, finishedAt = :at WHERE id = :id")
+    suspend fun complete(id: Long, uri: String, size: Long, at: Long = System.currentTimeMillis())
 
     @Query("UPDATE downloads SET status = 'FAILED', error = :error WHERE id = :id AND status = 'ACTIVE'")
     suspend fun fail(id: Long, error: String)
 }
 
-@Database(entities = [Download::class], version = 3, exportSchema = false)
+@Database(entities = [Download::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 
@@ -112,9 +123,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val ADD_STATS = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN activeMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN peak INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN finishedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "downloads.db")
-                .addMigrations(ADD_HEADERS, ADD_SCHEDULED)
+                .addMigrations(ADD_HEADERS, ADD_SCHEDULED, ADD_STATS)
                 .build().also { instance = it }
         }
     }

@@ -43,9 +43,9 @@ private fun image(url: String): Bitmap? =
 private fun letterIcon(name: String): Bitmap {
     val bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawColor(0xFF171A21.toInt())
+    canvas.drawColor(0xFF141823.toInt())
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFB8F35A.toInt()
+        color = 0xFF6E9BFF.toInt()
         textSize = 104f
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true

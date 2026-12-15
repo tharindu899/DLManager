@@ -1,12 +1,15 @@
 # 🚀 What's new in this update
 
-## ✨ New
-- Browser bookmarks: tap the star to save a page, open them from the ⋮ menu.
-- **Add to home screen**: open a website like an app, full screen. Downloads still go to DL Manager.
-- Full screen video in the browser.
+## ✨ New look
+- Compact design with **Dark** and **Day** themes (or follow the system).
+- Thread progress bars on every download.
+- Bottom bar with Downloads, Browser, Add, Bookmarks and Settings.
 
-## 🛠️ Fixed
-- "Server error 404" on download links that only work inside a web app (`/__dl/` links).
+## ➕ New features
+- Pause all / resume all from the home screen.
+- Today's total, peak speed and download counts.
+- Details show average speed, peak, elapsed time and every thread.
+- Browser: back, forward, home and copy page link.
 
 ### 📲 Install / update
 Open **Settings → Check for updates**, or download the APK below. Your data stays.

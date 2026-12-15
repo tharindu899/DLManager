@@ -1,26 +1,16 @@
 package com.tharindu.dlmanager.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,70 +18,64 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.tharindu.dlmanager.data.Bookmark
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** "https://www.example.com/x/" shown as "example.com/x". */
+fun shortUrl(url: String) = url.substringAfter("://").removePrefix("www.").removeSuffix("/")
+
+/** [onAdd] saves the current page; it is null outside the browser or when already saved. */
 @Composable
 fun BookmarksSheet(
     items: List<Bookmark>,
     onOpen: (Bookmark) -> Unit,
     onDelete: (Bookmark) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAdd: (() -> Unit)? = null
 ) {
     var deleting by remember { mutableStateOf<Bookmark?>(null) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = CardColor,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Bookmarks", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (items.isEmpty()) Text("Tap the star to save a page.", color = Muted, fontSize = 13.sp)
-            items.forEach { bookmark ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Raised)
-                        .clickable { onOpen(bookmark) }
-                        .heightIn(min = 56.dp)
-                        .padding(start = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Text(bookmark.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                        Text(bookmark.url, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
-                    }
-                    IconButton(onClick = { deleting = bookmark }) { Icon(Icons.Outlined.Delete, "Delete bookmark") }
+    AppSheet("Bookmarks", onDismiss, end = { Tag("${items.size} saved") }) {
+        if (items.isEmpty()) Txt("Tap the star in the browser to save a page.", color = C.sub, lines = 2)
+        items.forEach { bookmark ->
+            Row(
+                Modifier.fillMaxWidth().panel(C.surf2, radius = 14.dp)
+                    .clickable { onOpen(bookmark) }
+                    .padding(start = 9.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.size(34.dp).panel(C.accSoft, radius = 10.dp), contentAlignment = Alignment.Center) {
+                    Txt(bookmark.title.take(1).uppercase(), size = 14, weight = FontWeight.ExtraBold, color = C.acc)
                 }
+                Column(Modifier.weight(1f)) {
+                    Txt(bookmark.title, weight = FontWeight.ExtraBold)
+                    Txt(shortUrl(bookmark.url), size = 11, color = C.sub, mono = true)
+                }
+                IconBtn(
+                    Icons.Outlined.Delete, "Delete bookmark", { deleting = bookmark },
+                    tint = C.sub, color = Color.Transparent, border = Color.Transparent
+                )
             }
+        }
+        if (onAdd != null) {
+            WideButton("Add this page", Modifier.fillMaxWidth(), Kind.GHOST, Icons.Filled.Add, onClick = onAdd)
         }
     }
 
     deleting?.let { bookmark ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete bookmark?") },
-            text = { Text(bookmark.title) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(bookmark)
-                    deleting = null
-                }) { Text("Delete", color = Danger) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
-        )
+        ConfirmSheet(
+            title = "Delete bookmark?",
+            confirm = "Delete",
+            kind = Kind.DANGER,
+            icon = Icons.Outlined.Delete,
+            onDismiss = { deleting = null },
+            onConfirm = {
+                onDelete(bookmark)
+                deleting = null
+            }
+        ) { NoteRow(bookmark.title, shortUrl(bookmark.url)) }
     }
 }

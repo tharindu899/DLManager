@@ -1,9 +1,27 @@
 package com.tharindu.dlmanager.data
 
 import android.content.Context
+import java.time.LocalDate
 
 class Prefs(context: Context) {
     private val store = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** "system", "dark" or "day". */
+    var theme: String
+        get() = store.getString("theme", "system") ?: "system"
+        set(value) = store.edit().putString("theme", value).apply()
+
+    /** Bytes downloaded since midnight. */
+    fun todayBytes(): Long =
+        if (store.getString("todayDate", "") == LocalDate.now().toString()) store.getLong("todayBytes", 0) else 0
+
+    fun addTodayBytes(bytes: Long) {
+        if (bytes <= 0) return
+        synchronized(Prefs::class.java) {
+            val total = todayBytes() + bytes
+            store.edit().putString("todayDate", LocalDate.now().toString()).putLong("todayBytes", total).apply()
+        }
+    }
 
     var maxActive: Int
         get() = store.getInt("maxActive", 3)

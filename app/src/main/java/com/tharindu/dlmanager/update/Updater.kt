@@ -27,7 +27,7 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val release: Release) : UpdateState
-    data class Downloading(val release: Release, val received: Long) : UpdateState
+    data class Downloading(val release: Release, val received: Long, val speed: Long = 0) : UpdateState
     data class Ready(val release: Release, val file: File) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
@@ -114,13 +114,16 @@ object Updater {
                         file.outputStream().use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var received = 0L
+                            val started = System.nanoTime()
                             while (true) {
                                 ensureActive()
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 output.write(buffer, 0, n)
                                 received += n
-                                _state.value = UpdateState.Downloading(release, received)
+                                val elapsed = (System.nanoTime() - started).coerceAtLeast(1)
+                                val speed = (received * 1_000_000_000.0 / elapsed).toLong()
+                                _state.value = UpdateState.Downloading(release, received, speed)
                             }
                         }
                     }
