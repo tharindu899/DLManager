@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.tharindu.dlmanager.data.AppDatabase
 import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.download.Engine
 import com.tharindu.dlmanager.download.Probe
@@ -40,6 +41,7 @@ fun AddSheet(
     initialUrl: String,
     headers: String,
     onDismiss: () -> Unit,
+    onMany: (() -> Unit)? = null,
     onDownload: (url: String, fileName: String, threads: Int, headers: String, scheduled: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -52,6 +54,7 @@ fun AddSheet(
     var probe by remember { mutableStateOf<Probe?>(null) }
     var checking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var duplicate by remember { mutableStateOf(false) }
     val link = url.trim()
     // Browser cookies belong to the original link only.
     val sent = if (link == initialUrl) headers else ""
@@ -60,6 +63,7 @@ fun AddSheet(
     LaunchedEffect(link) {
         probe = null
         message = ""
+        duplicate = valid && AppDatabase.get(context).downloads().countUrl(link) > 0
         checking = false
         if (!valid) return@LaunchedEffect
         delay(600)
@@ -77,6 +81,9 @@ fun AddSheet(
 
     AppSheet("New download", onDismiss) {
         Field("Link", url, { url = it }, Icons.Outlined.Link)
+        if (duplicate) {
+            Notice(Icons.Outlined.ErrorOutline, "This link is already in your downloads.", C.warn, C.warnSoft)
+        }
         Field("File name", name, { name = it; nameEdited = true }, Icons.Outlined.Description)
 
         val info = probe
@@ -110,6 +117,9 @@ fun AddSheet(
             Modifier.toggleable(value = scheduled, role = Role.Switch, onValueChange = { scheduled = it })
         ) { Toggle(scheduled) }
 
+        onMany?.let {
+            WideButton("Add many links", Modifier.fillMaxWidth(), Kind.GHOST, onClick = it)
+        }
         Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WideButton("Cancel", Modifier.weight(1f), Kind.GHOST, onClick = onDismiss)
             WideButton(

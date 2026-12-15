@@ -7,7 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.BatteryManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -52,6 +56,15 @@ class DownloadService : Service() {
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     @Volatile private var onWifi = false
     @Volatile private var waiting = false
+    @Volatile private var charging = true
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            charging = intent.action == Intent.ACTION_POWER_CONNECTED
+            scope.launch { mutex.withLock { pump() } }
+        }
+    }
+    private val titles = ConcurrentHashMap<Long, String>()
+    private val percents = ConcurrentHashMap<Long, Int>()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
@@ -75,14 +88,21 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
-        )
+        getSystemService(NotificationManager::class.java).apply {
+            createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT))
+        }
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dlmanager:download")
         wakeLock.setReferenceCounted(false)
         onWifi = isWifi(connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) })
         connectivity.registerDefaultNetworkCallback(networkCallback)
+        charging = getSystemService(BatteryManager::class.java).isCharging
+        ContextCompat.registerReceiver(
+            this, powerReceiver,
+            IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED) },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         // Combined speed for the home screen graph, one sample per second.
         scope.launch {
             while (true) {
@@ -130,9 +150,9 @@ class DownloadService : Service() {
     /** Starts queued downloads and stops the service when there is nothing left. Call under [mutex]. */
     private suspend fun pump() {
         RateLimiter.bytesPerSecond = prefs.speedLimitKb * 1024L
-        val allowed = !prefs.wifiOnly || onWifi
+        val allowed = (!prefs.wifiOnly || onWifi) && (!prefs.chargingOnly || charging)
         if (!allowed) {
-            // Put running downloads back in the queue until Wi-Fi returns.
+            // Put running downloads back in the queue until the conditions are met again.
             jobs.forEach { (id, job) -> dao.requeue(id); job.cancel() }
         }
         while (allowed && jobs.size < prefs.maxActive) {
@@ -144,6 +164,8 @@ class DownloadService : Service() {
                 scope.launch {
                     mutex.withLock {
                         jobs.remove(next.id, job)
+                        titles.remove(next.id)
+                        percents.remove(next.id)
                         speeds.update { it - next.id }
                         history.update { it - next.id }
                         pump()
@@ -173,6 +195,7 @@ class DownloadService : Service() {
         var mark = SystemClock.elapsedRealtime()
         try {
             val item = dao.get(id) ?: return
+            titles[id] = item.fileName
             val part = Storage.partFile(this, id)
             segments = Segment.decode(item.segments)
             var resumable = item.resumable
@@ -190,6 +213,7 @@ class DownloadService : Service() {
                         speeds.update { it + (id to rate) }
                         history.update { it + (id to (it[id].orEmpty() + rate).takeLast(60)) }
                         counted = done
+                        percents[id] = if (segments.sumOf { it.length }.let { t -> t > 0 }) (done * 100 / segments.sumOf { it.length }).toInt() else 0
                         prefs.addTodayBytes(rate)
                         val now = SystemClock.elapsedRealtime()
                         dao.addTime(id, now - mark, rate)
@@ -219,7 +243,8 @@ class DownloadService : Service() {
                         } catch (e: IOException) {
                             if (segments.sumOf { it.done } > before) failures = 0
                             if (!prefs.autoResume || ++failures > 30) throw e
-                            delay(10_000)
+                            // 5s, 10s, 20s, 40s, then every minute.
+                            delay(minOf(5_000L shl (failures - 1).coerceIn(0, 4), 60_000L))
                         }
                     }
                 } finally {
@@ -230,12 +255,15 @@ class DownloadService : Service() {
                 val size = segments.sumOf { it.done }
                 dao.progress(id, size, Segment.encode(segments))
                 if (!part.exists()) part.createNewFile()
-                dao.complete(id, Storage.publish(this@DownloadService, part, item.fileName), size)
+                val saved = Storage.publish(this@DownloadService, part, item.fileName)
+                dao.complete(id, saved, size)
+                notifyFinished(id, item.fileName, true, null, saved)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             dao.fail(id, e.message ?: e.javaClass.simpleName)
+            notifyFinished(id, titles[id] ?: "Download", false, e.message, null)
         } finally {
             withContext(NonCancellable) {
                 // The part of a second after the last tick.
@@ -263,15 +291,47 @@ class DownloadService : Service() {
             this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE_ALL),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val average = if (percents.isEmpty()) 0 else percents.values.sum() / percents.size
+        val lines = jobs.keys.take(5).map { "${percents[it] ?: 0}%  ${titles[it] ?: "…"}" }
+        val inbox = NotificationCompat.InboxStyle().also { style -> lines.forEach { style.addLine(it) } }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(if (waiting) "Waiting for Wi-Fi" else "Downloading ${jobs.size.coerceAtLeast(1)}")
+            .setContentTitle(if (waiting) "Waiting for Wi-Fi or charger" else "Downloading ${jobs.size.coerceAtLeast(1)}")
             .setContentText(if (waiting) "Downloads are queued" else "${formatBytes(speeds.value.values.sum())}/s")
+            .apply {
+                if (!waiting && lines.isNotEmpty()) setStyle(inbox)
+                if (!waiting) setProgress(100, average, percents.isEmpty())
+            }
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Pause all", pauseAll)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
+    }
+
+    private fun notifyFinished(id: Long, name: String, ok: Boolean, error: String?, uri: String?) {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val note = NotificationCompat.Builder(this, DONE_CHANNEL)
+            .setSmallIcon(if (ok) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+            .setContentTitle(if (ok) "Download finished" else "Download failed")
+            .setContentText(if (ok) name else "$name: ${error ?: "error"}")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .apply {
+                if (ok && uri != null) {
+                    val view = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(Uri.parse(uri), Storage.mime(name))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addAction(
+                        android.R.drawable.ic_menu_view, "Open",
+                        PendingIntent.getActivity(this@DownloadService, (1000 + id % 100000).toInt(), view, PendingIntent.FLAG_IMMUTABLE)
+                    )
+                }
+            }
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(1000 + (id % 100000).toInt(), note) }
     }
 
     /** Android 15 limits how long a data sync service may run. */
@@ -286,6 +346,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         connectivity.unregisterNetworkCallback(networkCallback)
+        runCatching { unregisterReceiver(powerReceiver) }
         if (wakeLock.isHeld) wakeLock.release()
         speeds.value = emptyMap()
         history.value = emptyMap()
@@ -296,6 +357,7 @@ class DownloadService : Service() {
 
     companion object {
         private const val CHANNEL = "downloads"
+        private const val DONE_CHANNEL = "finished"
         private const val NOTIFICATION_ID = 1
         private const val EXTRA_ID = "id"
         private const val EXTRA_DELETE_FILE = "deleteFile"

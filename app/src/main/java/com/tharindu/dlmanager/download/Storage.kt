@@ -55,6 +55,17 @@ object Storage {
         return target.toString()
     }
 
+    /** Folder inside Download for a file, or "" for the Download folder itself. */
+    fun category(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v" -> "Video"
+        "mp3", "m4a", "aac", "flac", "ogg", "wav", "opus" -> "Music"
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "Pictures"
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "csv" -> "Documents"
+        "zip", "rar", "7z", "tar", "gz" -> "Archives"
+        "apk", "xapk", "apks" -> "Apps"
+        else -> ""
+    }
+
     fun publish(context: Context, part: File, name: String): String {
         val tree = Prefs(context).saveTree
         if (tree.isNotEmpty() && treeUsable(context, tree)) {
@@ -66,6 +77,8 @@ object Storage {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                 put(MediaStore.Downloads.MIME_TYPE, mime(name))
+                val folder = if (Prefs(context).autoFolders) category(name) else ""
+                if (folder.isNotEmpty()) put(MediaStore.Downloads.RELATIVE_PATH, "Download/$folder")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -81,7 +94,9 @@ object Storage {
             target
         } else {
             @Suppress("DEPRECATION")
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val folder = if (Prefs(context).autoFolders) category(name) else ""
+            val dir = if (folder.isEmpty()) root else File(root, folder)
             dir.mkdirs()
             var file = File(dir, name)
             var n = 1

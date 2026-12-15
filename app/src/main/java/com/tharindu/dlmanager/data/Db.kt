@@ -59,6 +59,12 @@ interface DownloadDao {
     @Insert
     suspend fun insert(download: Download): Long
 
+    @Query("SELECT COUNT(*) FROM downloads WHERE url = :url")
+    suspend fun countUrl(url: String): Int
+
+    @Query("DELETE FROM downloads WHERE status = 'DONE'")
+    suspend fun deleteDone(): Int
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 

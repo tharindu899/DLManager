@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ import com.tharindu.dlmanager.data.AppDatabase
 import com.tharindu.dlmanager.data.Bookmarks
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.data.Prefs
+import com.tharindu.dlmanager.download.Engine
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.DownloadService
 import com.tharindu.dlmanager.download.Scheduler
@@ -84,6 +86,8 @@ import kotlinx.coroutines.launch
 private enum class Filter(val label: String, val matches: (String) -> Boolean) {
     ALL("All", { true }), ACTIVE("Active", { it != Status.DONE }), DONE("Done", { it == Status.DONE })
 }
+
+private enum class Sort(val label: String) { NEWEST("Newest"), NAME("Name"), SIZE("Size"), PROGRESS("Progress") }
 
 /** [sharedUrl] is a link received from another app's share menu. */
 @Composable
@@ -109,7 +113,19 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     val prefs = remember { Prefs(context) }
     val focused = LocalWindowInfo.current.isWindowFocused
     val listState = rememberLazyListState()
-    val visible = items.filter { filter.matches(it.status) }
+    var showBatch by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(Sort.NEWEST) }
+    val visible = items
+        .filter { filter.matches(it.status) && it.fileName.contains(query.trim(), ignoreCase = true) }
+        .let { list ->
+            when (sort) {
+                Sort.NEWEST -> list
+                Sort.NAME -> list.sortedBy { it.fileName.lowercase() }
+                Sort.SIZE -> list.sortedByDescending { it.total }
+                Sort.PROGRESS -> list.sortedByDescending { overall(it) }
+            }
+        }
 
     // Notifications (13+) and, on old Android, writing to the Download folder.
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
@@ -230,9 +246,21 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
                             "${f.label} ${items.count { f.matches(it.status) }}"
                         }
                     }
+                    item(key = "search") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Field("Search", query, { query = it }, Icons.Outlined.Search, Modifier.weight(1f))
+                            Box(
+                                Modifier.panel(C.surf2, C.line, 12.dp)
+                                    .clickable { sort = Sort.entries[(sort.ordinal + 1) % Sort.entries.size] }
+                                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                            ) {
+                                Txt("↕ ${sort.label}", size = 12, weight = FontWeight.ExtraBold, color = C.acc)
+                            }
+                        }
+                    }
                     if (visible.isEmpty()) {
                         item(key = "empty") {
-                            Txt("Nothing in this list.", Modifier.padding(8.dp), color = C.sub)
+                            Txt(if (query.isBlank()) "Nothing in this list." else "No match for \"${query.trim()}\".", Modifier.padding(8.dp), color = C.sub)
                         }
                     }
                     items(visible, key = { it.id }) { item ->
@@ -288,9 +316,20 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     }
 
     addUrl?.let { initial ->
-        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }) { url, name, threads, headers, scheduled ->
+        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }, onMany = { addUrl = null; showBatch = true }) { url, name, threads, headers, scheduled ->
             addUrl = null
             scope.launch { addDownload(context, url, name, threads, headers, scheduled) }
+        }
+    }
+
+    if (showBatch) {
+        BatchSheet(onDismiss = { showBatch = false }) { links ->
+            showBatch = false
+            scope.launch {
+                links.forEach {
+                    addDownload(context, it, Engine.fileName(null, Engine.unwrap(it)), prefs.threads, "", false)
+                }
+            }
         }
     }
 

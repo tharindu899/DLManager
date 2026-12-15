@@ -3,6 +3,9 @@ package com.tharindu.dlmanager.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberCoroutineScope
+import com.tharindu.dlmanager.data.AppDatabase
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -70,6 +73,10 @@ fun SettingsScreen(onClose: () -> Unit) {
     var autoResume by remember { mutableStateOf(prefs.autoResume) }
     var catchLinks by remember { mutableStateOf(prefs.catchLinks) }
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
+    var chargingOnly by remember { mutableStateOf(prefs.chargingOnly) }
+    var autoFolders by remember { mutableStateOf(prefs.autoFolders) }
+    var clearing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var showUpdate by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     var folder by remember { mutableStateOf(Storage.folderLabel(context)) }
@@ -130,6 +137,15 @@ fun SettingsScreen(onClose: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = C.acc)
                     }
                 }
+                Separator()
+                Switch("Sort into folders", "Video, Music, Documents… (Download folder only)", autoFolders) {
+                    autoFolders = it; prefs.autoFolders = it
+                }
+                Separator()
+                SettingRow(
+                    "Clear finished", "Removes them from the list, files stay",
+                    Modifier.clickable { clearing = true }
+                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.acc) }
             }
             Group("Schedule") {
                 Choice("Starts", "Scheduled downloads begin", start, (0..23).filter { it != end }, 4, Scheduler::label) {
@@ -142,6 +158,8 @@ fun SettingsScreen(onClose: () -> Unit) {
             }
             Group("Network") {
                 Switch("Wi-Fi only", "Wait when on mobile data", wifiOnly) { wifiOnly = it; prefs.wifiOnly = it }
+                Separator()
+                Switch("Charging only", "Wait until the phone is charging", chargingOnly) { chargingOnly = it; prefs.chargingOnly = it }
                 Separator()
                 Switch("Auto resume", "Retry after network errors", autoResume) { autoResume = it; prefs.autoResume = it }
                 Separator()
@@ -178,6 +196,20 @@ fun SettingsScreen(onClose: () -> Unit) {
                     picker.launch(null)
                 }
             ) { if (prefs.saveTree.isNotEmpty()) Icon(Icons.Filled.Check, null, tint = C.acc) }
+        }
+    }
+    if (clearing) {
+        ConfirmSheet(
+            title = "Clear finished downloads?",
+            confirm = "Clear",
+            kind = Kind.DANGER,
+            onConfirm = {
+                clearing = false
+                scope.launch { AppDatabase.get(context).downloads().deleteDone() }
+            },
+            onDismiss = { clearing = false }
+        ) {
+            Txt("Finished downloads leave this list. The files stay on your phone.", size = 12, color = C.sub, lines = 3)
         }
     }
     if (showUpdate) UpdateDialog { showUpdate = false }

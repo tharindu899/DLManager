@@ -28,6 +28,16 @@ class Prefs(context: Context) {
         get() = store.getString("saveTree", "") ?: ""
         set(value) = store.edit().putString("saveTree", value).apply()
 
+    /** Download only while the phone is charging. */
+    var chargingOnly: Boolean
+        get() = store.getBoolean("chargingOnly", false)
+        set(value) = store.edit().putBoolean("chargingOnly", value).apply()
+
+    /** Sort finished files into Video, Music, Documents… folders inside Download. */
+    var autoFolders: Boolean
+        get() = store.getBoolean("autoFolders", false)
+        set(value) = store.edit().putBoolean("autoFolders", value).apply()
+
     var maxActive: Int
         get() = store.getInt("maxActive", 3)
         set(value) = store.edit().putInt("maxActive", value).apply()
