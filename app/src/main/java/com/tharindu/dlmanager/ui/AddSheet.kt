@@ -1,5 +1,6 @@
 package com.tharindu.dlmanager.ui
 
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -81,7 +83,18 @@ fun AddSheet(
     }
 
     AppSheet("New download", onDismiss) {
-        Field("Link", url, { url = it }, Icons.Outlined.Link)
+        Field("Link", url, { url = it }, Icons.Outlined.Link) {
+            IconBtn(
+                Icons.Outlined.ContentPaste, "Paste",
+                onClick = {
+                    val clip = context.getSystemService(ClipboardManager::class.java)
+                        ?.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                    if (!clip.isNullOrEmpty()) url = clip
+                },
+                size = 34.dp, iconSize = 16.dp
+            )
+        }
         if (duplicate) {
             Notice(Icons.Outlined.ErrorOutline, "This link is already in your downloads.", C.warn, C.warnSoft)
         }

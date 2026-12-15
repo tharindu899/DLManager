@@ -311,7 +311,14 @@ fun Notice(icon: ImageVector, title: String, color: Color, soft: Color, note: St
 
 /** A filled text field with a small label inside. */
 @Composable
-fun Field(label: String, value: String, onChange: (String) -> Unit, icon: ImageVector, modifier: Modifier = Modifier) {
+fun Field(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -329,6 +336,7 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, icon: ImageV
                     Caption(label)
                     input()
                 }
+                trailing?.invoke()
             }
         }
     )
