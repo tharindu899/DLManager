@@ -7,10 +7,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.tharindu.dlmanager.data.Prefs
 import java.io.File
 import java.io.IOException
 
@@ -25,7 +27,41 @@ object Storage {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
 
+    /** Name of the folder files are saved to, for display. */
+    fun folderLabel(context: Context): String {
+        val tree = Prefs(context).saveTree
+        if (tree.isEmpty()) return "Download/"
+        val id = runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(tree)) }.getOrDefault("")
+        val path = id.substringAfter(':', id)
+        return if (path.isEmpty()) "Storage root" else "$path/"
+    }
+
+    /** True while the app still has permission for the picked folder. */
+    private fun treeUsable(context: Context, tree: String): Boolean =
+        context.contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isWritePermission }
+
+    private fun publishToTree(context: Context, part: File, name: String, tree: String): String {
+        val resolver = context.contentResolver
+        val root = Uri.parse(tree)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(root, DocumentsContract.getTreeDocumentId(root))
+        val target = DocumentsContract.createDocument(resolver, parent, mime(name), name)
+            ?: throw IOException("Could not create the file in the chosen folder")
+        try {
+            resolver.openOutputStream(target)!!.use { out -> part.inputStream().use { it.copyTo(out, 256 * 1024) } }
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, target) }
+            throw e
+        }
+        return target.toString()
+    }
+
     fun publish(context: Context, part: File, name: String): String {
+        val tree = Prefs(context).saveTree
+        if (tree.isNotEmpty() && treeUsable(context, tree)) {
+            val saved = publishToTree(context, part, name, tree)
+            part.delete()
+            return saved
+        }
         val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -72,6 +108,11 @@ object Storage {
     }
 
     fun delete(context: Context, uri: String) {
-        runCatching { context.contentResolver.delete(Uri.parse(uri), null, null) }
+        val target = Uri.parse(uri)
+        if (DocumentsContract.isDocumentUri(context, target) && target.authority != MediaStore.AUTHORITY) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+        } else {
+            runCatching { context.contentResolver.delete(target, null, null) }
+        }
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.Segment
+import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatTime
 import com.tharindu.dlmanager.download.formatWhen
@@ -50,6 +51,9 @@ fun copyLink(context: Context, text: String) {
         .setPrimaryClip(ClipData.newPlainText("Link", text))
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
 }
+
+private fun savedTo(context: Context, item: Download): String =
+    if (item.status == Status.DONE && item.savedUri?.contains("/media/") == true) "Download/" else Storage.folderLabel(context)
 
 private fun host(url: String) = url.substringAfter("://").substringBefore('/')
 
@@ -117,6 +121,7 @@ fun DetailScreen(
 
 @Composable
 private fun Running(item: Download, speed: Long, history: List<Long>) {
+    val context = LocalContext.current
     val active = item.status == Status.ACTIVE
     val segments = Segment.decode(item.segments)
     val parts = segmentParts(item)
@@ -145,7 +150,7 @@ private fun Running(item: Download, speed: Long, history: List<Long>) {
                 Txt(left, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
             }
         }
-        SegBar(parts, if (item.status == Status.PAUSED) C.warn else C.acc, 8.dp, Modifier.padding(top = 8.dp, bottom = 10.dp))
+        SegBar(listOf(overall(item)), if (item.status == Status.PAUSED) C.warn else C.acc, 8.dp, Modifier.padding(top = 8.dp, bottom = 10.dp))
         val total = if (item.total > 0) formatBytes(item.total) else "?"
         val remaining = if (item.total > 0) formatBytes(item.total - item.downloaded) else "?"
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -205,10 +210,11 @@ private fun Running(item: Download, speed: Long, history: List<Long>) {
     }
     InfoCard(
         listOf(
+            "File name" to item.fileName,
             "Source" to host(item.url),
             "Type" to typeName(item.fileName),
             "Added" to formatWhen(item.createdAt),
-            "Saved to" to "Download/",
+            "Saved to" to savedTo(context, item),
             "Resume" to resume
         ),
         highlight = if (segments.isEmpty()) emptyMap() else mapOf("Resume" to if (item.resumable) C.ok else C.warn)
@@ -226,6 +232,7 @@ private fun ThreadRow(number: Int, part: Float) {
 
 @Composable
 private fun Finished(item: Download) {
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth().card().padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -236,7 +243,7 @@ private fun Finished(item: Download) {
         val average = average(item)
         val summary = formatBytes(item.total) + if (average > 0) " · average ${formatBytes(average)}/s" else ""
         Txt(summary, size = 12, color = C.sub, mono = true)
-        SegBar(segmentParts(item), C.ok, 6.dp, Modifier.padding(top = 6.dp))
+        SegBar(listOf(1f), C.ok, 6.dp, Modifier.padding(top = 6.dp))
     }
     val threads = Segment.decode(item.segments).size
     InfoCard(
@@ -249,7 +256,7 @@ private fun Finished(item: Download) {
             add("Added" to formatWhen(item.createdAt))
             if (item.finishedAt > 0) add("Finished" to formatWhen(item.finishedAt))
             if (item.activeMs >= 1000) add("Time taken" to formatTime(item.activeMs / 1000))
-            add("Saved to" to "Download/")
+            add("Saved to" to savedTo(context, item))
             if (threads > 0) add("Threads" to "$threads")
             add("Resume" to if (item.resumable) "Supported" else "Not supported")
         },

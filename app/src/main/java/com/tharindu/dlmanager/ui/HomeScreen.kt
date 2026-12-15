@@ -449,7 +449,7 @@ private fun DownloadRow(
                 Txt(size, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
                 Txt(percent, size = 11, mono = true, weight = FontWeight.Bold)
             }
-            SegBar(segmentParts(item), if (item.status == Status.QUEUED) C.acc else color)
+            SegBar(listOf(overall(item)), if (item.status == Status.QUEUED) C.acc else color, 4.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Txt(state, size = 11, color = color, mono = true, weight = FontWeight.Bold)
                 Txt(extra, Modifier.weight(1f), size = 11, color = C.sub, mono = true, weight = FontWeight.Medium, align = TextAlign.End)

@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         }
     }
 
+    /** Tree URI of the folder picked in Settings; empty means the public Download folder. */
+    var saveTree: String
+        get() = store.getString("saveTree", "") ?: ""
+        set(value) = store.edit().putString("saveTree", value).apply()
+
     var maxActive: Int
         get() = store.getInt("maxActive", 3)
         set(value) = store.edit().putInt("maxActive", value).apply()

@@ -198,6 +198,13 @@ fun SegBar(parts: List<Float>, color: Color, height: Dp = 4.dp, modifier: Modifi
     }
 }
 
+/** Share of the file that is downloaded, 0 to 1. */
+fun overall(item: Download): Float = when {
+    item.status == Status.DONE -> 1f
+    item.total > 0 -> (item.downloaded.toFloat() / item.total).coerceIn(0f, 1f)
+    else -> 0f
+}
+
 /** The bars for a download: one per thread, or a placeholder before it starts. */
 fun segmentParts(item: Download): List<Float> {
     if (item.status == Status.DONE) return List(16) { 1f }

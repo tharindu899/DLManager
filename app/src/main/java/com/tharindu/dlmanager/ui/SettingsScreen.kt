@@ -1,6 +1,10 @@
 package com.tharindu.dlmanager.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +42,7 @@ import com.tharindu.dlmanager.BuildConfig
 import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.download.RateLimiter
 import com.tharindu.dlmanager.download.Scheduler
+import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.update.Updater
 
 private fun speedLabel(kb: Int) = when {
@@ -67,6 +72,26 @@ fun SettingsScreen(onClose: () -> Unit) {
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdate) }
     var showUpdate by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
+    var folder by remember { mutableStateOf(Storage.folderLabel(context)) }
+    var pickFolder by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            // Let go of the folder that was used before.
+            val old = prefs.saveTree
+            if (old.isNotEmpty() && old != uri.toString()) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+            }
+            prefs.saveTree = uri.toString()
+            folder = Storage.folderLabel(context)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
         AppBar("Settings", "DL Manager v${BuildConfig.VERSION_NAME}", onClose)
@@ -93,6 +118,17 @@ fun SettingsScreen(onClose: () -> Unit) {
                 Choice("Speed limit", "Shared by all downloads", limit, listOf(0, 256, 512, 1024, 2048, 5120, 10240), 2, ::speedLabel) {
                     limit = it; prefs.speedLimitKb = it
                     RateLimiter.bytesPerSecond = it * 1024L
+                }
+            }
+            Group("Storage") {
+                SettingRow(
+                    "Save to", "Where finished files go",
+                    Modifier.clickable { pickFolder = true }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(folder, size = 12, weight = FontWeight.Bold, color = C.acc, mono = true)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = C.acc)
+                    }
                 }
             }
             Group("Schedule") {
@@ -122,6 +158,26 @@ fun SettingsScreen(onClose: () -> Unit) {
                     }
                 ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.acc) }
             }
+        }
+    }
+    if (pickFolder) {
+        AppSheet("Save to", onDismiss = { pickFolder = false }) {
+            Txt("Finished files are copied here. Downloads in progress stay private until they finish.", size = 12, color = C.sub, lines = 3)
+            NoteRow(
+                "Download folder", "The public Download/ folder",
+                Modifier.clickable {
+                    prefs.saveTree = ""
+                    folder = Storage.folderLabel(context)
+                    pickFolder = false
+                }
+            ) { if (prefs.saveTree.isEmpty()) Icon(Icons.Filled.Check, null, tint = C.acc) }
+            NoteRow(
+                "Choose folder…", "Pick any folder on this phone or SD card",
+                Modifier.clickable {
+                    pickFolder = false
+                    picker.launch(null)
+                }
+            ) { if (prefs.saveTree.isNotEmpty()) Icon(Icons.Filled.Check, null, tint = C.acc) }
         }
     }
     if (showUpdate) UpdateDialog { showUpdate = false }
