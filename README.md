@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/banner.svg" alt="DL Manager" width="100%">
+
 # ⬇️ DL Manager
 
 ### ⚡ A fast, multi-thread download manager for Android
