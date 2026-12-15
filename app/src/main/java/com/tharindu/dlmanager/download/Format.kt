@@ -15,7 +15,7 @@ fun formatBytes(bytes: Long): String {
 }
 
 fun formatTime(seconds: Long): String = when {
-    seconds < 60 -> "$seconds sec"
-    seconds < 3600 -> "${seconds / 60} min"
-    else -> "${seconds / 3600} h ${seconds % 3600 / 60} min"
+    seconds < 60 -> "${seconds}s"
+    seconds < 3600 -> "${seconds / 60}m ${seconds % 60}s"
+    else -> "${seconds / 3600}h ${seconds % 3600 / 60}m"
 }

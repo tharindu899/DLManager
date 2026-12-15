@@ -82,13 +82,6 @@ class DownloadService : Service() {
         wakeLock.setReferenceCounted(false)
         onWifi = isWifi(connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) })
         connectivity.registerDefaultNetworkCallback(networkCallback)
-        // Combined speed for the home screen graph, one sample per second.
-        scope.launch {
-            while (true) {
-                delay(1_000)
-                totalHistory.update { (it + speeds.value.values.sum()).takeLast(60) }
-            }
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -278,7 +271,6 @@ class DownloadService : Service() {
         speeds.value = emptyMap()
         history.value = emptyMap()
         scope.cancel()
-        totalHistory.value = emptyList()
         super.onDestroy()
     }
 
@@ -300,9 +292,6 @@ class DownloadService : Service() {
 
         /** Recent speeds for each running download, one per second. */
         val history = MutableStateFlow<Map<Long, List<Long>>>(emptyMap())
-
-        /** Recent speed of all downloads together. */
-        val totalHistory = MutableStateFlow<List<Long>>(emptyList())
 
         fun send(context: Context, action: String, id: Long = -1, deleteFile: Boolean = false) {
             val intent = Intent(context, DownloadService::class.java)
