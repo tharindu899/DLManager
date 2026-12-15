@@ -187,6 +187,17 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     val detail = items.firstOrNull { it.id == detailId }
     val page = browseUrl
 
+    fun closeSettings() {
+        settingsOpen = false
+        // Apply new limits to waiting downloads and move the alarms.
+        scope.launch {
+            Scheduler.apply(context)
+            if (items.any { it.status == Status.QUEUED || it.status == Status.ACTIVE }) {
+                DownloadService.send(context, DownloadService.ACTION_SYNC)
+            }
+        }
+    }
+
     if (detail != null) {
         DetailScreen(
             item = detail,
@@ -197,16 +208,18 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
             onDelete = { deleting = detail }
         )
     } else if (settingsOpen) {
-        SettingsScreen(onClose = {
-            settingsOpen = false
-            // Apply new limits to waiting downloads and move the alarms.
-            scope.launch {
-                Scheduler.apply(context)
-                if (items.any { it.status == Status.QUEUED || it.status == Status.ACTIVE }) {
-                    DownloadService.send(context, DownloadService.ACTION_SYNC)
-                }
-            }
-        })
+        // The bottom bar stays visible so the other tabs are one tap away.
+        Column(Modifier.fillMaxSize().background(C.bg)) {
+            Box(Modifier.weight(1f)) { SettingsScreen(onClose = { closeSettings() }, embedded = true) }
+            NavBar(
+                settingsOpen = true,
+                onDownloads = { closeSettings() },
+                onBrowser = { closeSettings(); browseUrl = HOME_PAGE },
+                onAdd = { openAdd(clipboardLink(context)) },
+                onBookmarks = { showBookmarks = true },
+                onSettings = {}
+            )
+        }
     } else if (page != null) {
         BrowserScreen(onClose = { browseUrl = null }, startUrl = page) { url, headers ->
             addHeaders = headers
@@ -291,6 +304,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
             items = bookmarks,
             onOpen = {
                 showBookmarks = false
+                if (settingsOpen) closeSettings()
                 browseUrl = it.url
             },
             onDelete = {
@@ -530,6 +544,7 @@ private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit)
 
 @Composable
 private fun NavBar(
+    settingsOpen: Boolean = false,
     onDownloads: () -> Unit,
     onBrowser: () -> Unit,
     onAdd: () -> Unit,
@@ -542,14 +557,14 @@ private fun NavBar(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Filled.Download, "Downloads", Modifier.weight(1f), C.acc, onDownloads)
+            NavItem(Icons.Filled.Download, "Downloads", Modifier.weight(1f), if (settingsOpen) C.sub else C.acc, onDownloads)
             NavItem(Icons.Outlined.Language, "Browser", Modifier.weight(1f), C.sub, onBrowser)
             Box(
                 Modifier.size(52.dp).panel(C.acc, C.acc, 16.dp).clickable(role = Role.Button, onClick = onAdd),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(26.dp), tint = C.onAcc) }
             NavItem(Icons.Outlined.BookmarkBorder, "Bookmarks", Modifier.weight(1f), C.sub, onBookmarks)
-            NavItem(Icons.Outlined.Tune, "Settings", Modifier.weight(1f), C.sub, onSettings)
+            NavItem(Icons.Outlined.Tune, "Settings", Modifier.weight(1f), if (settingsOpen) C.acc else C.sub, onSettings)
         }
     }
 }

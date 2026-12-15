@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -135,8 +138,11 @@ fun BrowserScreen(
     onDownload: (url: String, headers: String) -> Unit
 ) {
     val focus = LocalFocusManager.current
+    // The browser opens on a start canvas; a page only loads once something is chosen.
+    var showStart by rememberSaveable { mutableStateOf(!standalone && startUrl == HOME_PAGE) }
+    val fromStart = remember { showStart }
     var pageUrl by rememberSaveable { mutableStateOf(startUrl) }
-    var address by remember { mutableStateOf(pageUrl) }
+    var address by remember { mutableStateOf(if (showStart) "" else pageUrl) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val found = remember { mutableStateListOf<String>() }
@@ -147,7 +153,7 @@ fun BrowserScreen(
     var bookmarks by remember { mutableStateOf(store.all()) }
     var showBookmarks by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    val saved = bookmarks.any { it.url == pageUrl }
+    val saved = !showStart && bookmarks.any { it.url == pageUrl }
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -155,7 +161,16 @@ fun BrowserScreen(
     var canForward by remember { mutableStateOf(false) }
     var install by remember { mutableStateOf<SiteApp?>(null) }
 
+    fun go(input: String) {
+        val url = toUrl(input)
+        showStart = false
+        pageUrl = url
+        address = url
+        webView?.loadUrl(url)
+    }
+
     fun prepareInstall() {
+        if (showStart) return
         val page = pageUrl
         webView?.evaluateJavascript(SITE_INFO_SCRIPT) { result ->
             val info = runCatching { JSONObject(JSONTokener(result).nextValue() as String) }
@@ -166,6 +181,7 @@ fun BrowserScreen(
     }
 
     fun bookmarkPage() {
+        if (showStart) return
         val title = webView?.title?.takeIf { it.isNotBlank() } ?: pageUrl
         store.add(Bookmark(pageUrl, title))
         bookmarks = store.all()
@@ -185,7 +201,15 @@ fun BrowserScreen(
         }
     )
 
-    BackHandler { webView?.takeIf { it.canGoBack() }?.goBack() ?: onClose() }
+    BackHandler {
+        val view = webView
+        when {
+            showStart -> onClose()
+            view != null && view.canGoBack() -> view.goBack()
+            fromStart -> { showStart = true; address = "" }
+            else -> onClose()
+        }
+    }
 
     // Players often set their source after the page has loaded, so keep looking.
     LaunchedEffect(webView) {
@@ -219,7 +243,7 @@ fun BrowserScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = {
                         focus.clearFocus()
-                        webView?.loadUrl(toUrl(address))
+                        go(address)
                     }),
                     decorationBox = { input ->
                         Row(
@@ -346,11 +370,14 @@ fun BrowserScreen(
                         setDownloadListener { url, _, _, _, _ ->
                             if (url.startsWith("http")) onDownload(url, headersFor(url))
                         }
-                        loadUrl(pageUrl)
+                        if (!showStart) loadUrl(pageUrl)
                         webView = this
                     }
                 }
             )
+            if (showStart) {
+                StartPage(bookmarks, onGo = { go(it) }, modifier = Modifier.fillMaxSize())
+            }
             // A pinned site has no toolbar, so found files get a floating button.
             if (standalone && (found.isNotEmpty() || streams)) {
                 Row(
@@ -372,7 +399,7 @@ fun BrowserScreen(
                 NavItem(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", Modifier.weight(1f), C.text, { webView?.goBack() }, enabled = canBack)
                 NavItem(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", Modifier.weight(1f), C.text, { webView?.goForward() }, enabled = canForward)
                 NavItem(Icons.Filled.Refresh, "Reload", Modifier.weight(1f), C.text, { webView?.reload() })
-                NavItem(Icons.Outlined.Home, "Home", Modifier.weight(1f), C.text, { webView?.loadUrl(HOME_PAGE) })
+                NavItem(Icons.Outlined.Home, "Home", Modifier.weight(1f), C.text, { focus.clearFocus(); showStart = true; address = "" })
                 NavItem(
                     if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
                     "Bookmark", Modifier.weight(1f), if (saved) C.warn else C.text,
@@ -509,4 +536,52 @@ private fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = C.text) },
         onClick = onClick
     )
+}
+
+private val QUICK_SITES = listOf(
+    "Google" to HOME_PAGE,
+    "YouTube" to "https://www.youtube.com",
+    "DuckDuckGo" to "https://duckduckgo.com"
+)
+
+/** The canvas shown before any page is loaded: search box, quick sites and bookmarks. */
+@Composable
+private fun StartPage(bookmarks: List<Bookmark>, onGo: (String) -> Unit, modifier: Modifier = Modifier) {
+    var query by remember { mutableStateOf("") }
+    Column(
+        modifier.background(C.bg).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Tile(Icons.Outlined.Language, C.acc, C.accSoft, size = 52.dp)
+        Txt("Browse", size = 22, weight = FontWeight.ExtraBold)
+        Txt("Search or paste a link. Files found on a page show up under Files.", color = C.sub, lines = 3)
+        Field("Search or link", query, { query = it }, Icons.Outlined.Search)
+        WideButton(
+            "Go", Modifier.fillMaxWidth(),
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            enabled = query.isNotBlank(),
+            onClick = { onGo(query) }
+        )
+        Caption("Quick sites")
+        QUICK_SITES.forEach { (title, url) -> StartLink(title, shortUrl(url)) { onGo(url) } }
+        if (bookmarks.isNotEmpty()) {
+            Caption("Bookmarks")
+            bookmarks.take(12).forEach { StartLink(it.title, shortUrl(it.url)) { onGo(it.url) } }
+        }
+    }
+}
+
+@Composable
+private fun StartLink(title: String, note: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().panel(C.surf2, radius = 14.dp).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Tile(Icons.Outlined.Language, C.acc, C.accSoft, size = 38.dp)
+        Column(Modifier.weight(1f)) {
+            Txt(title, weight = FontWeight.ExtraBold)
+            Txt(note, size = 11, color = C.sub, mono = true)
+        }
+    }
 }

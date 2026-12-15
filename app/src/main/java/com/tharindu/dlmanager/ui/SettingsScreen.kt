@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -61,7 +62,7 @@ private fun themeLabel(mode: String) = when (mode) {
 }
 
 @Composable
-fun SettingsScreen(onClose: () -> Unit) {
+fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     var maxActive by remember { mutableStateOf(prefs.maxActive) }
@@ -100,7 +101,9 @@ fun SettingsScreen(onClose: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
+    // Embedded under the home bottom bar, which already covers the navigation bar inset.
+    val insets = if (embedded) Modifier.statusBarsPadding() else Modifier.systemBarsPadding()
+    Column(Modifier.fillMaxSize().background(C.bg).then(insets)) {
         AppBar("Settings", "DL Manager v${BuildConfig.VERSION_NAME}", onClose)
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
