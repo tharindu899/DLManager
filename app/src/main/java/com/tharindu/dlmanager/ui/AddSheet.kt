@@ -68,7 +68,10 @@ fun AddSheet(
         checking = false
         result.onSuccess {
             probe = it
-            if (!nameEdited) name = it.fileName
+            if (!nameEdited) {
+                val hint = NameHint.name
+                name = if (hint != null && Engine.betterName(it.fileName, "xxx") != it.fileName) hint else it.fileName
+            }
         }.onFailure { message = it.message ?: "Could not reach the link" }
     }
 

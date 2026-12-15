@@ -105,6 +105,9 @@ import org.json.JSONTokener
 const val HOME_PAGE = "https://www.google.com"
 
 private val MEDIA = setOf("mp4", "mkv", "webm", "mov", "avi", "3gp", "mp3", "m4a", "aac", "flac", "ogg", "wav")
+/** Hands the name shown in the found list to the New download sheet. */
+object NameHint { var name: String? = null }
+
 private val STREAMS = setOf("m3u8", "mpd")
 
 private fun extension(url: String) =
@@ -282,6 +285,11 @@ fun BrowserScreen(
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                                // Single-page sites change the address without loading a new page.
+                                if (url != pageUrl) {
+                                    found.clear()
+                                    streams = false
+                                }
                                 pageUrl = url
                                 address = url
                                 canBack = view.canGoBack()
@@ -366,6 +374,11 @@ fun BrowserScreen(
                 NavItem(Icons.Filled.Refresh, "Reload", Modifier.weight(1f), C.text, { webView?.reload() })
                 NavItem(Icons.Outlined.Home, "Home", Modifier.weight(1f), C.text, { webView?.loadUrl(HOME_PAGE) })
                 NavItem(
+                    if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    "Bookmark", Modifier.weight(1f), if (saved) C.warn else C.text,
+                    { if (saved) removing = true else bookmarkPage() }
+                )
+                NavItem(
                     Icons.Filled.Download, "Files", Modifier.weight(1f), C.acc, { showFound = true },
                     badge = if (found.isEmpty()) "" else "${found.size}"
                 )
@@ -447,17 +460,24 @@ fun BrowserScreen(
             }
             found.forEach { url ->
                 val headers = remember(url) { headersFor(url) }
-                val name = Engine.fileName(null, url)
-                val kind = fileKind(name)
-                val size by produceState("…", url) {
+                val pageTitle = webView?.title.orEmpty()
+                val urlName = Engine.fileName(null, url)
+                val info by produceState(urlName to "…", url) {
                     value = withContext(Dispatchers.IO) {
                         runCatching { Engine.probe(url, RequestHeaders.decode(headers)) }
-                            .map { if (it.total > 0) formatBytes(it.total) else "?" }
-                            .getOrDefault("?")
+                            .map {
+                                Engine.betterName(it.fileName, pageTitle) to
+                                    (if (it.total > 0) formatBytes(it.total) else "?")
+                            }
+                            .getOrDefault(urlName to "?")
                     }
                 }
+                val name = info.first
+                val size = info.second
+                val kind = fileKind(name)
                 val pick = {
                     showFound = false
+                    NameHint.name = name
                     onDownload(url, headers)
                 }
                 Row(
@@ -469,7 +489,7 @@ fun BrowserScreen(
                 ) {
                     Tile(kind.icon, kind.tint, kind.soft, size = 38.dp)
                     Column(Modifier.weight(1f)) {
-                        Txt(name, weight = FontWeight.ExtraBold)
+                        Txt(name, weight = FontWeight.ExtraBold, lines = 2)
                         Txt("${kind.label} · $size · ${url.substringAfter("://").substringBefore('/')}", size = 11, color = C.sub, mono = true)
                     }
                     IconBtn(Icons.Filled.Download, "Download", pick, tint = C.onAcc, color = C.acc, border = C.acc)

@@ -4,6 +4,7 @@
 - **Save to**: choose any folder for finished downloads (Settings → Storage).
 - Progress is now one clean line on every download.
 - Details show the file name.
+- Found files list clears when you open another page; better file names; bookmark button in the bottom bar.
 - Compact design with Dark and Day themes, pause all, speed stats and a bottom bar.
 
 ### 📲 Install / update

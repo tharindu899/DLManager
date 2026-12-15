@@ -180,6 +180,17 @@ object Engine {
         return sanitize(fromHeader ?: fromUrl)
     }
 
+    private val GENERIC = setOf("video", "audio", "download", "index", "file", "stream", "playlist", "master", "movie")
+
+    /** A name like "video.mkv" says nothing, so a page title is used instead when there is one. */
+    fun betterName(name: String, title: String): String {
+        val ext = name.substringAfterLast('.', "")
+        val base = name.substringBeforeLast('.').lowercase()
+        val clean = title.trim()
+        if (base !in GENERIC || clean.length < 3) return name
+        return sanitize(clean) + if (ext.isNotEmpty()) ".$ext" else ""
+    }
+
     fun sanitize(name: String): String =
         name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').takeLast(120)
             .ifBlank { "download" }
