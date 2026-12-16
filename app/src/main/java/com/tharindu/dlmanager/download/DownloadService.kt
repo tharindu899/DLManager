@@ -23,8 +23,11 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tharindu.dlmanager.MainActivity
 import com.tharindu.dlmanager.data.AppDatabase
+import com.tharindu.dlmanager.data.Download
+import com.tharindu.dlmanager.data.DownloadType
 import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.data.Status
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -143,6 +146,8 @@ class DownloadService : Service() {
         jobs[id]?.cancelAndJoin()
         val row = dao.get(id) ?: return
         Storage.partFile(this, id).delete()
+        Storage.torrentFile(this, id).delete()
+        Storage.torrentDir(this, id).deleteRecursively()
         if (deleteFile) row.savedUri?.let { Storage.delete(this, it) }
         dao.delete(id)
     }
@@ -150,6 +155,7 @@ class DownloadService : Service() {
     /** Starts queued downloads and stops the service when there is nothing left. Call under [mutex]. */
     private suspend fun pump() {
         RateLimiter.bytesPerSecond = prefs.speedLimitKb * 1024L
+        TorrentEngine.setLimit(prefs.speedLimitKb * 1024L)
         val allowed = (!prefs.wifiOnly || onWifi) && (!prefs.chargingOnly || charging)
         if (!allowed) {
             // Put running downloads back in the queue until the conditions are met again.
@@ -189,6 +195,11 @@ class DownloadService : Service() {
     }
 
     private suspend fun run(id: Long) {
+        val first = dao.get(id) ?: return
+        if (first.kind == DownloadType.TORRENT) {
+            runTorrent(id, first)
+            return
+        }
         var segments: List<Segment> = emptyList()
         // Bytes and time already added to the statistics.
         var counted = 0L
@@ -279,6 +290,69 @@ class DownloadService : Service() {
         }
     }
 
+    /** Downloads the chosen files of a torrent, then moves them to the Download folder. */
+    private suspend fun runTorrent(id: Long, item: Download) {
+        var mark = SystemClock.elapsedRealtime()
+        try {
+            titles[id] = item.fileName
+            val source = Storage.torrentFile(this, id)
+            if (!source.exists()) throw FatalDownloadException("The torrent data is missing. Add it again")
+            val bytes = source.readBytes()
+            val selected = item.files.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+            val dir = Storage.torrentDir(this, id)
+            TorrentEngine.setLimit(prefs.speedLimitKb * 1024L)
+            val handle = withContext(Dispatchers.IO) { TorrentEngine.start(bytes, dir, selected) }
+            var wanted = item.total
+            try {
+                while (true) {
+                    delay(1_000)
+                    val status = handle.status()
+                    val done = status.totalWantedDone()
+                    if (status.totalWanted() > 0) wanted = status.totalWanted()
+                    val rate = status.downloadPayloadRate().toLong().coerceAtLeast(0)
+                    speeds.update { it + (id to rate) }
+                    history.update { it + (id to (it[id].orEmpty() + rate).takeLast(60)) }
+                    percents[id] = if (wanted > 0) (done * 100 / wanted).toInt().coerceIn(0, 100) else 0
+                    prefs.addTodayBytes(rate)
+                    val now = SystemClock.elapsedRealtime()
+                    dao.addTime(id, now - mark, rate)
+                    mark = now
+                    dao.setPlan(id, wanted, true, null, "")
+                    dao.progress(id, done, "")
+                    foreground()
+                    if (status.isFinished || (wanted > 0 && done >= wanted)) break
+                }
+            } finally {
+                TorrentEngine.release(handle)
+            }
+            withContext(NonCancellable) {
+                var firstUri: String? = null
+                withContext(Dispatchers.IO) {
+                    TorrentEngine.parse(bytes).files.filter { it.index in selected }.forEach { f ->
+                        val file = File(dir, f.path)
+                        if (file.exists()) {
+                            val uri = Storage.publish(
+                                this@DownloadService, file, file.name, f.path.substringBeforeLast('/', "")
+                            )
+                            if (firstUri == null) firstUri = uri
+                        }
+                    }
+                }
+                val saved = firstUri ?: throw IOException("The files were not found after downloading")
+                dir.deleteRecursively()
+                dao.complete(id, saved, wanted)
+                notifyFinished(id, item.fileName, true, null, saved)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            dao.fail(id, e.message ?: e.javaClass.simpleName)
+            notifyFinished(id, titles[id] ?: "Torrent", false, e.message, null)
+        } finally {
+            withContext(NonCancellable) { dao.addTime(id, SystemClock.elapsedRealtime() - mark, 0) }
+        }
+    }
+
     private fun foreground() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
@@ -351,6 +425,7 @@ class DownloadService : Service() {
         speeds.value = emptyMap()
         history.value = emptyMap()
         scope.cancel()
+        TorrentEngine.stop()
         totalHistory.value = emptyList()
         super.onDestroy()
     }

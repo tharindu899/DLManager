@@ -74,4 +74,11 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+
+    // Torrent engine (libtorrent) with its native libraries.
+    val torrent = "2.1.0-35"
+    implementation("org.libtorrent4j:libtorrent4j:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$torrent")
 }

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -81,7 +82,11 @@ import com.tharindu.dlmanager.download.formatTime
 import com.tharindu.dlmanager.download.formatWhen
 import com.tharindu.dlmanager.update.UpdateState
 import com.tharindu.dlmanager.update.Updater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.tharindu.dlmanager.download.addTorrent
+import com.tharindu.dlmanager.download.isTorrentLink
 
 private enum class Filter(val label: String, val matches: (String) -> Boolean) {
     ALL("All", { true }), ACTIVE("Active", { it != Status.DONE }), DONE("Done", { it == Status.DONE })
@@ -91,7 +96,12 @@ private enum class Sort(val label: String) { NEWEST("Newest"), NAME("Name"), SIZ
 
 /** [sharedUrl] is a link received from another app's share menu. */
 @Composable
-fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
+fun HomeScreen(
+    sharedUrl: String?,
+    onSharedUrlUsed: () -> Unit,
+    sharedTorrent: ByteArray? = null,
+    onSharedTorrentUsed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { AppDatabase.get(context).downloads() }
@@ -114,6 +124,17 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     val focused = LocalWindowInfo.current.isWindowFocused
     val listState = rememberLazyListState()
     var showBatch by rememberSaveable { mutableStateOf(false) }
+    var torrentSrc by remember { mutableStateOf<TorrentSource?>(null) }
+    val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (bytes == null || bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) {
+                Toast.makeText(context, "Could not read that file", Toast.LENGTH_SHORT).show()
+            } else torrentSrc = TorrentSource("", bytes)
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(Sort.NEWEST) }
     val visible = items
@@ -148,13 +169,20 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
 
     fun openAdd(url: String) {
         addHeaders = ""
-        addUrl = url
+        if (isTorrentLink(url)) torrentSrc = TorrentSource(url, null) else addUrl = url
     }
 
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
             openAdd(sharedUrl)
             onSharedUrlUsed()
+        }
+    }
+
+    LaunchedEffect(sharedTorrent) {
+        if (sharedTorrent != null) {
+            torrentSrc = TorrentSource("", sharedTorrent)
+            onSharedTorrentUsed()
         }
     }
 
@@ -330,9 +358,21 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
     }
 
     addUrl?.let { initial ->
-        AddSheet(initial, addHeaders, onDismiss = { addUrl = null }, onMany = { addUrl = null; showBatch = true }) { url, name, threads, headers, scheduled ->
+        AddSheet(
+            initial, addHeaders, onDismiss = { addUrl = null },
+            onMany = { addUrl = null; showBatch = true },
+            onTorrent = { link -> addUrl = null; torrentSrc = TorrentSource(link, null) },
+            onTorrentFile = { addUrl = null; pickTorrent.launch(arrayOf("*/*")) }
+        ) { url, name, threads, headers, scheduled ->
             addUrl = null
             scope.launch { addDownload(context, url, name, threads, headers, scheduled) }
+        }
+    }
+
+    torrentSrc?.let { src ->
+        TorrentSheet(src, onDismiss = { torrentSrc = null }) { meta, selected, scheduled ->
+            torrentSrc = null
+            scope.launch { addTorrent(context, meta, selected, scheduled) }
         }
     }
 
@@ -354,7 +394,7 @@ fun HomeScreen(sharedUrl: String?, onSharedUrlUsed: () -> Unit) {
 private fun clipboardLink(context: Context): String {
     val text = context.getSystemService(ClipboardManager::class.java)
         .primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
-    return if (text.startsWith("http://") || text.startsWith("https://")) text else ""
+    return if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("magnet:", true)) text else ""
 }
 
 private val FILE_TYPES = setOf(
@@ -362,8 +402,7 @@ private val FILE_TYPES = setOf(
     "apk", "iso", "pdf", "epub", "jpg", "png", "exe", "srt"
 )
 
-private fun looksLikeFile(link: String) =
-    link.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in FILE_TYPES
+private fun looksLikeFile(link: String) = isTorrentLink(link) || link.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in FILE_TYPES
 
 private fun networkName(context: Context): String {
     val manager = context.getSystemService(ConnectivityManager::class.java)

@@ -21,6 +21,14 @@ object Storage {
     fun partFile(context: Context, id: Long) =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "$id.part")
 
+    /** The saved .torrent data of a torrent download. */
+    fun torrentFile(context: Context, id: Long) =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "$id.torrent")
+
+    /** Where a torrent is downloaded before the files are moved to Download. */
+    fun torrentDir(context: Context, id: Long) =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "torrent-$id")
+
     fun freeBytes(context: Context): Long = (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
 
     fun mime(name: String): String =
@@ -66,7 +74,7 @@ object Storage {
         else -> ""
     }
 
-    fun publish(context: Context, part: File, name: String): String {
+    fun publish(context: Context, part: File, name: String, subfolder: String = ""): String {
         val tree = Prefs(context).saveTree
         if (tree.isNotEmpty() && treeUsable(context, tree)) {
             val saved = publishToTree(context, part, name, tree)
@@ -77,7 +85,7 @@ object Storage {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                 put(MediaStore.Downloads.MIME_TYPE, mime(name))
-                val folder = if (Prefs(context).autoFolders) category(name) else ""
+                val folder = subfolder.ifEmpty { if (Prefs(context).autoFolders) category(name) else "" }
                 if (folder.isNotEmpty()) put(MediaStore.Downloads.RELATIVE_PATH, "Download/$folder")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
@@ -95,7 +103,7 @@ object Storage {
         } else {
             @Suppress("DEPRECATION")
             val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val folder = if (Prefs(context).autoFolders) category(name) else ""
+            val folder = subfolder.ifEmpty { if (Prefs(context).autoFolders) category(name) else "" }
             val dir = if (folder.isEmpty()) root else File(root, folder)
             dir.mkdirs()
             var file = File(dir, name)

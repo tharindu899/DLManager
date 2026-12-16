@@ -45,6 +45,14 @@ Pause, resume, schedule and browse, all in one compact app with a **Dark** and a
 | 🔁 **Auto resume** | Picks up after a network drop or restart |
 | 📁 **Choose the folder** | Save to the Download folder or any folder you pick |
 
+### 🧲 Torrents
+| | |
+|---|---|
+| 🧲 **Magnet links** | Paste a `magnet:` link, share it to DL Manager, or tap it in a browser |
+| 📄 **.torrent files** | Open a file, a link to one, or pick it with **Add → Open a .torrent file** |
+| ☑️ **Choose files** | Tick only the files you want, with sizes and a free space check |
+| 📁 **Folders kept** | Finished files go to `Download/` with the torrent's folder structure |
+
 ### 📊 Live details
 | | |
 |---|---|
@@ -137,6 +145,7 @@ Android shows a progress notification while a download runs in the background.
 
 ## 🚧 Limitations
 
+- 🧲 Torrents download only (no seeding after finishing); resuming a paused torrent re-checks the files first.
 - 🎞️ HLS / DASH streams (`.m3u8`, `.mpd`) are not supported.
 - ▶️ YouTube and DRM-protected video cannot be downloaded.
 - 🧱 Servers without range support download on one thread and cannot resume.

@@ -1,6 +1,7 @@
 # 🚀 What's new
 
 ## ✨ New
+- 🧲 **Torrents**: magnet links and .torrent files, with a file picker so you download only the files you tick.
 - 📋 **Add many links**: paste a list and add them all at once.
 - 🗂️ **Sort into folders**: Video, Music, Pictures, Documents, Archives and Apps inside Download (Settings → Storage).
 - 🔌 **Charging only** option, and a duplicate link warning.

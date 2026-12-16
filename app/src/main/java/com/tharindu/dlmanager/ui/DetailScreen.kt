@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tharindu.dlmanager.data.Download
+import com.tharindu.dlmanager.data.DownloadType
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.Segment
 import com.tharindu.dlmanager.download.Storage
@@ -55,7 +56,8 @@ fun copyLink(context: Context, text: String) {
 private fun savedTo(context: Context, item: Download): String =
     if (item.status == Status.DONE && item.savedUri?.contains("/media/") == true) "Download/" else Storage.folderLabel(context)
 
-private fun host(url: String) = url.substringAfter("://").substringBefore('/')
+private fun host(url: String) =
+    if (url.startsWith("magnet:", ignoreCase = true)) "Torrent" else url.substringAfter("://").substringBefore('/')
 
 private fun typeName(name: String): String {
     val ext = name.substringAfterLast('.', "").uppercase()
@@ -203,7 +205,9 @@ private fun Running(item: Download, speed: Long, history: List<Long>) {
         }
     }
 
+    val torrent = item.kind == DownloadType.TORRENT
     val resume = when {
+        torrent -> "Supported"
         segments.isEmpty() -> "Not checked yet"
         item.resumable -> "Supported"
         else -> "Not supported"
@@ -216,8 +220,8 @@ private fun Running(item: Download, speed: Long, history: List<Long>) {
             "Added" to formatWhen(item.createdAt),
             "Saved to" to savedTo(context, item),
             "Resume" to resume
-        ),
-        highlight = if (segments.isEmpty()) emptyMap() else mapOf("Resume" to if (item.resumable) C.ok else C.warn)
+        ) + if (torrent) listOf("Files" to item.files.split(',').count { it.isNotBlank() }.toString()) else emptyList(),
+        highlight = if (segments.isEmpty() && !torrent) emptyMap() else mapOf("Resume" to if (item.resumable) C.ok else C.warn)
     )
 }
 

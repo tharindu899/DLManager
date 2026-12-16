@@ -13,6 +13,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
+object DownloadType {
+    const val HTTP = "HTTP"
+    const val TORRENT = "TORRENT"
+}
+
 object Status {
     const val QUEUED = "QUEUED"
     const val ACTIVE = "ACTIVE"
@@ -42,7 +47,11 @@ data class Download(
     val activeMs: Long = 0,
     /** Fastest one second sample, in bytes per second. */
     val peak: Long = 0,
-    val finishedAt: Long = 0
+    val finishedAt: Long = 0,
+    /** [DownloadType.HTTP] for a normal link, [DownloadType.TORRENT] for a magnet or .torrent file. */
+    val kind: String = DownloadType.HTTP,
+    /** Torrent only: indices of the chosen files, like "0,2,5". */
+    val files: String = ""
 )
 
 @Dao
@@ -73,6 +82,9 @@ interface DownloadDao {
 
     @Query("UPDATE downloads SET status = 'QUEUED', error = NULL, scheduled = 0 WHERE id = :id AND status IN ('PAUSED','FAILED')")
     suspend fun queue(id: Long)
+
+    @Query("UPDATE downloads SET status = 'QUEUED' WHERE id = :id AND status = 'PAUSED'")
+    suspend fun startOne(id: Long)
 
     @Query("UPDATE downloads SET status = 'PAUSED' WHERE id = :id AND status IN ('QUEUED','ACTIVE')")
     suspend fun pause(id: Long)
@@ -111,7 +123,7 @@ interface DownloadDao {
     suspend fun fail(id: Long, error: String)
 }
 
-@Database(entities = [Download::class], version = 4, exportSchema = false)
+@Database(entities = [Download::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 
@@ -137,9 +149,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val ADD_TORRENT = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN kind TEXT NOT NULL DEFAULT 'HTTP'")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN files TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "downloads.db")
-                .addMigrations(ADD_HEADERS, ADD_SCHEDULED, ADD_STATS)
+                .addMigrations(ADD_HEADERS, ADD_SCHEDULED, ADD_STATS, ADD_TORRENT)
                 .build().also { instance = it }
         }
     }

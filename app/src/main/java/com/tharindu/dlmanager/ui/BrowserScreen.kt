@@ -28,7 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -72,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -221,12 +223,25 @@ fun BrowserScreen(
         }
     }
 
-    DisposableEffect(Unit) { onDispose { webView?.destroy() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            // A video left full screen would keep its black view and hidden bars.
+            webView?.webChromeClient?.onHideCustomView()
+            webView?.destroy()
+        }
+    }
 
-    Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding().imePadding()) {
+    Column(
+        Modifier.fillMaxSize().background(C.bg)
+            .then(if (standalone) Modifier.navigationBarsPadding() else Modifier)
+            .imePadding()
+    ) {
+        if (standalone) Box(Modifier.fillMaxWidth().statusBarsPadding())
         if (!standalone) {
             Row(
-                Modifier.fillMaxWidth().background(C.surf).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+                // The bar paints the status bar area too, so it is always visible.
+                Modifier.fillMaxWidth().background(C.surf).statusBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -293,7 +308,8 @@ fun BrowserScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                // The blank web view is drawn black in dark mode: keep it hidden behind the start page.
+                modifier = Modifier.fillMaxSize().alpha(if (showStart) 0f else 1f),
                 factory = { context ->
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
@@ -395,7 +411,7 @@ fun BrowserScreen(
         }
         if (!standalone) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
-            Row(Modifier.fillMaxWidth().background(C.surf).padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth().background(C.surf).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
                 NavItem(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", Modifier.weight(1f), C.text, { webView?.goBack() }, enabled = canBack)
                 NavItem(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", Modifier.weight(1f), C.text, { webView?.goForward() }, enabled = canForward)
                 NavItem(Icons.Filled.Refresh, "Reload", Modifier.weight(1f), C.text, { webView?.reload() })
