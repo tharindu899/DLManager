@@ -2,29 +2,29 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
 }
 
-// Set by release.yml: -PappVersion=1.00.3 -PappVersionCode=103, env RELEASES_REPO, KEYSTORE_PATH, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-val appVersionName = (project.findProperty("appVersion") as String?) ?: "0.3.0"
-val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-val keystorePath: String? = System.getenv("KEYSTORE_PATH")
-val releasesRepo = System.getenv("RELEASES_REPO") ?: ""
-
 android {
-    namespace = "com.example.paperdl"
+    namespace = "com.tharindu.dlmanager"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.paperdl"
+        applicationId = "com.tharindu.dlmanager"
         minSdk = 26
         targetSdk = 35
-        versionCode = appVersionCode
-        versionName = appVersionName
-        // In-app updater: which public GitHub repo's releases to check.
-        buildConfigField("String", "UPDATE_REPO", "\"$releasesRepo\"")
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("appVersion") as String?) ?: "1.0.0"
+
+        // Public repo the in-app updater reads (release.yml sets RELEASES_REPO).
+        buildConfigField(
+            "String", "GITHUB_REPO",
+            "\"${System.getenv("RELEASES_REPO") ?: "tharindu899/DLManager-showcase"}\""
+        )
     }
 
-    // Release signing comes from GitHub secrets (see release.yml). Same keystore as CashNest can be reused.
+    // Release signing comes from GitHub secrets (see .github/workflows/release.yml).
+    val keystorePath = System.getenv("KEYSTORE_PATH")
     signingConfigs {
         if (keystorePath != null) {
             create("release") {
@@ -37,16 +37,19 @@ android {
     }
 
     buildTypes {
-        // Debug builds install side by side with the signed release app (separate package + name).
+        // Debug builds install side by side with the signed release app.
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -56,20 +59,26 @@ android {
         compose = true
         buildConfig = true
     }
-    lint {
-        checkReleaseBuilds = false
-        abortOnError = false
-    }
 }
 
 dependencies {
-    val bom = platform("androidx.compose:compose-bom:2024.10.01")
-    implementation(bom)
-    implementation("androidx.core:core-ktx:1.13.1")
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+
+    // Torrent engine (libtorrent) with its native libraries.
+    val torrent = "2.1.0-35"
+    implementation("org.libtorrent4j:libtorrent4j:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$torrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$torrent")
 }
