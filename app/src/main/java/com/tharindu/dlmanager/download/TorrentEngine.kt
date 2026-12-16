@@ -121,7 +121,9 @@ object TorrentEngine {
     /** Starts the torrent into [dir] and downloads only the files in [selected]. */
     fun start(bytes: ByteArray, dir: File, selected: Set<Int>): TorrentHandle {
         val info = TorrentInfo.bdecode(bytes)
-        val priorities = Array(info.numFiles()) { if (it in selected) Priority.NORMAL else Priority.IGNORE }
+        // The enum's names differ between versions: any level except IGNORE means "download".
+        val wanted = Priority.values().first { it != Priority.IGNORE }
+        val priorities = Array(info.numFiles()) { if (it in selected) wanted else Priority.IGNORE }
         val sm = session()
         dir.mkdirs()
         sm.download(info, dir)
