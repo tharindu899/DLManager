@@ -4,11 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Passed by GitHub Actions: -PgithubRepo=owner/repo -PversionName=1.2.3 -PversionCode=42
-val githubRepo = (project.findProperty("githubRepo") as String?) ?: ""
-val appVersionName = (project.findProperty("versionName") as String?) ?: "0.3.0"
-val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 3
+// Set by release.yml: -PappVersion=1.00.3 -PappVersionCode=103, env RELEASES_REPO, KEYSTORE_PATH, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+val appVersionName = (project.findProperty("appVersion") as String?) ?: "0.3.0"
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
+val releasesRepo = System.getenv("RELEASES_REPO") ?: ""
 
 android {
     namespace = "com.example.paperdl"
@@ -20,14 +20,16 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField("String", "UPDATE_REPO", "\"$githubRepo\"")
+        // In-app updater: which public GitHub repo's releases to check.
+        buildConfigField("String", "UPDATE_REPO", "\"$releasesRepo\"")
     }
 
+    // Release signing comes from GitHub secrets (see release.yml). Same keystore as CashNest can be reused.
     signingConfigs {
-        create("release") {
-            if (keystorePath != null) {
+        if (keystorePath != null) {
+            create("release") {
                 storeFile = file(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                storePassword = System.getenv("STORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
             }
@@ -35,11 +37,14 @@ android {
     }
 
     buildTypes {
+        // Debug builds install side by side with the signed release app (separate package + name).
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
-            // Without a keystore the release APK falls back to the debug key (fine for testing,
-            // but in-app updates only work when every release uses the SAME key).
-            signingConfig = if (keystorePath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
