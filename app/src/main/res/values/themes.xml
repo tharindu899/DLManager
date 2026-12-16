@@ -1,5 +1,3 @@
 <resources>
-    <style name="Theme.DLManager" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ground</item>
-    </style>
+    <style name="Theme.PaperDL" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

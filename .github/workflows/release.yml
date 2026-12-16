@@ -1,119 +1,54 @@
-name: Release (signed APK)
+name: Release APK
 
-# Run list title; the real auto version is shown on the job name (Release vX.YY.Z)
-run-name: Release (signed APK) ${{ inputs.version != '' && format('v{0}', inputs.version) || '(auto version)' }}
-
-# Builds a signed release APK and publishes it as a GitHub Release.
-# Secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-# Optional: RELEASES_TOKEN (fine-grained PAT, "Contents: Read and write" on the showcase repo).
-#   With it, releases go to the public DLManager-showcase repo; without it, to this repo.
-#   The in-app updater can only read a PUBLIC repo.
-
+# Push a tag like v0.3.0 to build a signed APK and publish it as a GitHub Release.
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Version (e.g. 2.0.3). Empty = auto from the latest Android CI run number"
-        required: false
-      notes:
-        description: "Release notes (empty = use RELEASE_NOTES.md from the repo)"
-        required: false
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: write
-  actions: read
-
-env:
-  RELEASES_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'tharindu899/DLManager-showcase' || github.repository }}
 
 jobs:
-  version:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      code: ${{ steps.v.outputs.code }}
-    steps:
-      - name: Version from the latest Android CI run number
-        id: v
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          N=$(gh api "repos/${{ github.repository }}/actions/workflows/android.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 0')
-          if [ -z "$N" ] || [ "$N" = "0" ]; then N=${{ github.run_number }}; fi
-          # run 1 -> 1.00.1, 10 -> 1.01.0, 26 -> 1.02.6, 100 -> 2.00.0, 110 -> 2.01.0
-          MAJOR=$(( N / 100 + 1 )); MINOR=$(( (N % 100) / 10 )); PATCH=$(( N % 10 ))
-          AUTO=$(printf "%d.%02d.%d" "$MAJOR" "$MINOR" "$PATCH")
-          VERSION="${INPUT_VERSION:-$AUTO}"
-          echo "Android CI run #$N -> $VERSION"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "## 📦 DLManager v$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          echo "Android CI run #$N → version code $((100 + N))" >> "$GITHUB_STEP_SUMMARY"
-          echo "code=$((100 + N))" >> "$GITHUB_OUTPUT"
-
   release:
-    name: Release v${{ needs.version.outputs.version }}
-    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          missing=0
-          for key in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!key}" ]; then echo "Missing GitHub secret: $key"; missing=1; fi
-          done
-          exit $missing
-
-      - name: Warn if the updater cannot read releases
-        if: env.RELEASES_REPO == github.repository && github.event.repository.private
-        run: echo "::warning::This repo is private, so the in-app updater cannot see its releases."
-
-      - name: Decode keystore
-        run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/dlmanager-release.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/dlmanager-release.jks" >> "$GITHUB_ENV"
-
-      - name: Version
-        run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=${{ needs.version.outputs.code }}" >> "$GITHUB_ENV"
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: "8.10.2"
 
-      - name: Build signed release APK
+      - name: Decode keystore
         env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret is missing - the APK will be debug-signed and in-app updates will not install over an older build."
+          fi
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE" --stacktrace
-
-      - name: Rename APK
         run: |
-          mkdir -p out
-          cp app/build/outputs/apk/release/*.apk "out/DLManager-v${VERSION}.apk"
-          ls -la out
+          gradle assembleRelease --stacktrace \
+            -PgithubRepo=${{ github.repository }} \
+            -PversionName=${GITHUB_REF_NAME#v} \
+            -PversionCode=${{ github.run_number }}
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/*.apk "PaperDownloader-${GITHUB_REF_NAME}.apk"
+
+      - uses: softprops/action-gh-release@v2
         with:
-          repository: ${{ env.RELEASES_REPO }}
-          token: ${{ secrets.RELEASES_TOKEN || github.token }}
-          tag_name: v${{ env.VERSION }}
-          name: DLManager v${{ env.VERSION }}
-          body: ${{ github.event.inputs.notes }}
-          body_path: ${{ github.event.inputs.notes == '' && 'RELEASE_NOTES.md' || '' }}
-          files: out/DLManager-v${{ env.VERSION }}.apk
+          files: PaperDownloader-*.apk
+          generate_release_notes: true
