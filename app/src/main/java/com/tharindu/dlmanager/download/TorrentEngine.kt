@@ -20,6 +20,26 @@ class TorrentFile(val index: Int, val path: String, val size: Long)
 /** What a torrent contains. [bytes] is the .torrent data, [magnet] a link that identifies it. */
 class TorrentMeta(val name: String, val files: List<TorrentFile>, val bytes: ByteArray, val magnet: String)
 
+/** Live numbers of a running torrent. Swarm totals are -1 when no tracker has reported them. */
+class TorrentStats(
+    val state: String,
+    val seeds: Int,
+    val leechers: Int,
+    val swarmSeeds: Int,
+    val swarmLeechers: Int,
+    val upload: Long,
+    val trackers: List<String>
+)
+
+fun torrentStateLabel(state: String) = when (state) {
+    "CHECKING_FILES", "CHECKING_RESUME_DATA" -> "Checking files"
+    "DOWNLOADING_METADATA" -> "Getting info"
+    "ALLOCATING" -> "Preparing"
+    "DOWNLOADING" -> "Downloading"
+    "FINISHED", "SEEDING" -> "Finished"
+    else -> "Starting"
+}
+
 /** True for magnet links and for links to a .torrent file. */
 fun isTorrentLink(link: String): Boolean {
     val text = link.trim()

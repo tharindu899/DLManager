@@ -109,6 +109,19 @@ import org.json.JSONTokener
 
 const val HOME_PAGE = "https://www.google.com"
 
+/**
+ * A normal Chrome browser string. The WebView default says "wv", which makes some sites
+ * (sign-in pages, video sites, Cloudflare checks) refuse to work or show a broken page.
+ */
+private fun browserAgent(context: android.content.Context, desktop: Boolean): String {
+    val default = android.webkit.WebSettings.getDefaultUserAgent(context)
+    if (desktop) {
+        val chrome = Regex("Chrome/[\\d.]+").find(default)?.value ?: "Chrome/120.0.0.0"
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+    }
+    return default.replace("; wv", "").replace(Regex("Version/[\\d.]+ "), "")
+}
+
 private val MEDIA = setOf("mp4", "mkv", "webm", "mov", "avi", "3gp", "mp3", "m4a", "aac", "flac", "ogg", "wav")
 /** Hands the name shown in the found list to the New download sheet. */
 object NameHint { var name: String? = null }
@@ -162,6 +175,15 @@ fun BrowserScreen(
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
     var install by remember { mutableStateOf<SiteApp?>(null) }
+    var desktop by rememberSaveable { mutableStateOf(false) }
+    // Answer for the page's "choose a file" button.
+    var fileCallback by remember { mutableStateOf<android.webkit.ValueCallback<Array<android.net.Uri>>?>(null) }
+    val fileChooser = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        fileCallback = null
+    }
 
     fun go(input: String) {
         val url = toUrl(input)
@@ -295,6 +317,17 @@ fun BrowserScreen(
                         MenuItem("Bookmarks", Icons.Outlined.Bookmarks) { menuOpen = false; showBookmarks = true }
                         MenuItem("Copy page link", Icons.Outlined.ContentCopy) { menuOpen = false; copyLink(context, pageUrl) }
                         MenuItem("Add to home screen", Icons.Outlined.AddToHomeScreen) { menuOpen = false; prepareInstall() }
+                        MenuItem(
+                            if (desktop) "Mobile site" else "Desktop site",
+                            androidx.compose.material.icons.Icons.Outlined.DesktopWindows
+                        ) {
+                            menuOpen = false
+                            desktop = !desktop
+                            webView?.let {
+                                it.settings.userAgentString = browserAgent(context, desktop)
+                                it.reload()
+                            }
+                        }
                     }
                 }
             }
@@ -316,6 +349,16 @@ fun BrowserScreen(
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
+                        // Many sites refuse a default WebView, or break on its defaults.
+                        settings.userAgentString = browserAgent(context, desktop)
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 pageUrl = url
@@ -336,9 +379,25 @@ fun BrowserScreen(
                                 canForward = view.canGoForward()
                             }
 
-                            // Block app links such as intent:// which a WebView cannot open.
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                                request.url.scheme !in listOf("http", "https")
+                            // Web links load here. App links are handled, or ignored when nothing can open them.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val uri = request.url
+                                when (uri.scheme?.lowercase()) {
+                                    "http", "https" -> return false
+                                    "magnet" -> onDownload(uri.toString(), "")
+                                    "intent" -> runCatching {
+                                        android.content.Intent.parseUri(uri.toString(), android.content.Intent.URI_INTENT_SCHEME)
+                                            .getStringExtra("browser_fallback_url")
+                                    }.getOrNull()?.takeIf { it.startsWith("http") }?.let { view.loadUrl(it) }
+                                    "tel", "mailto", "sms" -> runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                                return true
+                            }
 
                             // Called off the main thread.
                             override fun shouldInterceptRequest(
@@ -355,6 +414,23 @@ fun BrowserScreen(
 
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 loadProgress = newProgress
+                            }
+
+                            override fun onShowFileChooser(
+                                view: WebView,
+                                callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                                params: FileChooserParams
+                            ): Boolean {
+                                fileCallback?.onReceiveValue(null)
+                                fileCallback = callback
+                                return try {
+                                    fileChooser.launch(params.createIntent())
+                                    true
+                                } catch (e: Exception) {
+                                    fileCallback = null
+                                    callback.onReceiveValue(null)
+                                    false
+                                }
                             }
 
                             override fun onShowCustomView(view: View, callback: CustomViewCallback) {

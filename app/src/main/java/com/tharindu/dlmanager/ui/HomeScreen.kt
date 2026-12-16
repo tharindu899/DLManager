@@ -75,7 +75,9 @@ import com.tharindu.dlmanager.download.DownloadService
 import com.tharindu.dlmanager.download.Scheduler
 import com.tharindu.dlmanager.download.Segment
 import com.tharindu.dlmanager.download.Storage
+import com.tharindu.dlmanager.download.TorrentStats
 import com.tharindu.dlmanager.download.addDownload
+import com.tharindu.dlmanager.download.torrentStateLabel
 import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatPair
 import com.tharindu.dlmanager.download.formatTime
@@ -109,6 +111,7 @@ fun HomeScreen(
     val items by flow.collectAsStateWithLifecycle(emptyList<Download>())
     val speeds by DownloadService.speeds.collectAsStateWithLifecycle()
     val history by DownloadService.history.collectAsStateWithLifecycle()
+    val torrentStats by DownloadService.torrentStats.collectAsStateWithLifecycle()
     val totalHistory by DownloadService.totalHistory.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -231,6 +234,7 @@ fun HomeScreen(
             item = detail,
             speed = speeds[detail.id] ?: 0,
             history = history[detail.id].orEmpty(),
+            torrent = torrentStats[detail.id],
             onBack = { detailId = null },
             onAction = { act(detail) },
             onDelete = { deleting = detail }
@@ -308,6 +312,7 @@ fun HomeScreen(
                         DownloadRow(
                             item = item,
                             speed = speeds[item.id] ?: 0,
+                            torrent = torrentStats[item.id],
                             onOpen = { detailId = item.id },
                             onDelete = { deleting = item },
                             onAction = { act(item) }
@@ -479,6 +484,7 @@ private fun SpeedCard(total: Long, history: List<Long>, items: List<Download>, t
 private fun DownloadRow(
     item: Download,
     speed: Long,
+    torrent: TorrentStats? = null,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onAction: () -> Unit
@@ -520,8 +526,15 @@ private fun DownloadRow(
             extra = item.error ?: ""
         }
         else -> {
-            state = if (speed > 0) "${formatBytes(speed)}/s" else "Connecting…"
-            extra = if (speed > 0 && item.total > 0) "${formatTime((item.total - item.downloaded) / speed)} left" else ""
+            state = when {
+                speed > 0 -> "${formatBytes(speed)}/s"
+                torrent != null -> torrentStateLabel(torrent.state)
+                else -> "Connecting…"
+            }
+            val left = if (speed > 0 && item.total > 0) "${formatTime((item.total - item.downloaded) / speed)} left" else ""
+            extra = if (torrent != null) {
+                listOf("S ${torrent.seeds}", "L ${torrent.leechers}", left).filter { it.isNotEmpty() }.joinToString(" · ")
+            } else left
         }
     }
 

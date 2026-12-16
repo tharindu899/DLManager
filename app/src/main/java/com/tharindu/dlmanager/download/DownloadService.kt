@@ -173,6 +173,7 @@ class DownloadService : Service() {
                         titles.remove(next.id)
                         percents.remove(next.id)
                         speeds.update { it - next.id }
+                        torrentStats.update { it - next.id }
                         history.update { it - next.id }
                         pump()
                     }
@@ -317,6 +318,18 @@ class DownloadService : Service() {
                     val now = SystemClock.elapsedRealtime()
                     dao.addTime(id, now - mark, rate)
                     mark = now
+                    val trackerUrls = runCatching { handle.trackers().map { it.url() } }.getOrDefault(emptyList())
+                    torrentStats.update {
+                        it + (id to TorrentStats(
+                            status.state().name,
+                            status.numSeeds(),
+                            (status.numPeers() - status.numSeeds()).coerceAtLeast(0),
+                            status.numComplete(),
+                            status.numIncomplete(),
+                            status.uploadPayloadRate().toLong(),
+                            trackerUrls
+                        ))
+                    }
                     dao.setPlan(id, wanted, true, null, "")
                     dao.progress(id, done, "")
                     foreground()
@@ -423,6 +436,7 @@ class DownloadService : Service() {
         runCatching { unregisterReceiver(powerReceiver) }
         if (wakeLock.isHeld) wakeLock.release()
         speeds.value = emptyMap()
+        torrentStats.value = emptyMap()
         history.value = emptyMap()
         scope.cancel()
         TorrentEngine.stop()
@@ -447,6 +461,9 @@ class DownloadService : Service() {
 
         /** Bytes per second for each running download. */
         val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+        /** Seeds, leechers and trackers of each running torrent. */
+        val torrentStats = MutableStateFlow<Map<Long, TorrentStats>>(emptyMap())
 
         /** Recent speeds for each running download, one per second. */
         val history = MutableStateFlow<Map<Long, List<Long>>>(emptyMap())

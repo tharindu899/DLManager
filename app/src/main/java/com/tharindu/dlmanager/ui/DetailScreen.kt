@@ -41,6 +41,8 @@ import com.tharindu.dlmanager.data.DownloadType
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.Segment
 import com.tharindu.dlmanager.download.Storage
+import com.tharindu.dlmanager.download.TorrentStats
+import com.tharindu.dlmanager.download.torrentStateLabel
 import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatTime
 import com.tharindu.dlmanager.download.formatWhen
@@ -67,6 +69,13 @@ private fun typeName(name: String): String {
 private fun average(item: Download) =
     if (item.activeMs >= 500) item.downloaded * 1000 / item.activeMs else 0L
 
+/** "12 (340)": connected, and in the whole swarm when a tracker reported it. */
+private fun swarmText(connected: Int?, total: Int?): String = when {
+    connected == null -> "—"
+    total != null && total >= 0 -> "$connected ($total)"
+    else -> "$connected"
+}
+
 private fun speedText(bytes: Long) = if (bytes > 0) "${formatBytes(bytes)}/s" else "—"
 
 @Composable
@@ -74,6 +83,7 @@ fun DetailScreen(
     item: Download,
     speed: Long,
     history: List<Long>,
+    torrent: TorrentStats? = null,
     onBack: () -> Unit,
     onAction: () -> Unit,
     onDelete: () -> Unit
@@ -97,7 +107,7 @@ fun DetailScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (done) Finished(item) else Running(item, speed, history)
+            if (done) Finished(item) else Running(item, speed, history, torrent)
         }
 
         Row(
@@ -122,7 +132,7 @@ fun DetailScreen(
 }
 
 @Composable
-private fun Running(item: Download, speed: Long, history: List<Long>) {
+private fun Running(item: Download, speed: Long, history: List<Long>, torrent: TorrentStats?) {
     val context = LocalContext.current
     val active = item.status == Status.ACTIVE
     val segments = Segment.decode(item.segments)
@@ -182,6 +192,29 @@ private fun Running(item: Download, speed: Long, history: List<Long>) {
                 Modifier.fillMaxWidth().padding(top = 4.dp).height(40.dp)
                     .semantics { contentDescription = "Speed over the last minute" }
             )
+        }
+    }
+
+    if (item.kind == DownloadType.TORRENT) {
+        val live = torrent.takeIf { active }
+        Column(Modifier.fillMaxWidth().card().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt("Peers", size = 11, weight = FontWeight.ExtraBold)
+                Txt(if (live != null) torrentStateLabel(live.state) else "not running", size = 11, color = C.sub, mono = true)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Stat("Seeds", swarmText(live?.seeds, live?.swarmSeeds), Modifier.weight(1f))
+                Stat("Leechers", swarmText(live?.leechers, live?.swarmLeechers), Modifier.weight(1f))
+                Stat("Upload", speedText(live?.upload ?: 0L), Modifier.weight(1f))
+            }
+            Txt(
+                "connected (in swarm)", Modifier.padding(top = 4.dp), size = 10, color = C.sub, mono = true
+            )
+            if (live != null && live.trackers.isNotEmpty()) {
+                Txt("Trackers", Modifier.padding(top = 8.dp, bottom = 2.dp), size = 11, weight = FontWeight.ExtraBold)
+                live.trackers.take(5).forEach { Txt(host(it), size = 11, color = C.sub, mono = true) }
+                if (live.trackers.size > 5) Txt("+${live.trackers.size - 5} more", size = 11, color = C.sub, mono = true)
+            }
         }
     }
 
