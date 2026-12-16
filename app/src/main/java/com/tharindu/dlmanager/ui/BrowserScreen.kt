@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Home
@@ -319,7 +320,7 @@ fun BrowserScreen(
                         MenuItem("Add to home screen", Icons.Outlined.AddToHomeScreen) { menuOpen = false; prepareInstall() }
                         MenuItem(
                             if (desktop) "Mobile site" else "Desktop site",
-                            androidx.compose.material.icons.Icons.Outlined.DesktopWindows
+                            Icons.Outlined.DesktopWindows
                         ) {
                             menuOpen = false
                             desktop = !desktop
