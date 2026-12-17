@@ -1,5 +1,7 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
