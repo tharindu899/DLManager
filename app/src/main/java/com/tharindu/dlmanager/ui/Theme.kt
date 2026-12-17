@@ -24,47 +24,79 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.tharindu.dlmanager.R
 
-/** Every colour the screens use; one set for dark and one for day. */
+/** Every colour the screens use: Dark, Day and Midnight share this shape. */
 class Palette(
-    val dark: Boolean,
+    val name: String, val dark: Boolean,
     val bg: Color, val surf: Color, val surf2: Color, val line: Color,
     val text: Color, val sub: Color,
+    /** Main accent: buttons, add button, highlights. Amber in Dark and Day, blue in Midnight. */
     val acc: Color, val onAcc: Color, val accSoft: Color,
+    val blue: Color, val blueSoft: Color,
     val ok: Color, val okSoft: Color,
     val warn: Color, val warnSoft: Color,
+    val orange: Color, val orangeSoft: Color,
     val bad: Color, val badSoft: Color,
     val vio: Color, val vioSoft: Color,
+    val cyan: Color, val cyanSoft: Color,
+    val pink: Color, val pinkSoft: Color,
     val track: Color, val scrim: Color
 )
 
+/** Charcoal and amber. */
 private val DarkPalette = Palette(
-    dark = true,
-    bg = Color(0xFF0C0E14), surf = Color(0xFF141823), surf2 = Color(0xFF1C2130), line = Color(0xFF252B3B),
-    text = Color(0xFFEDF0F7), sub = Color(0xFF98A1B5),
-    acc = Color(0xFF6E9BFF), onAcc = Color(0xFF08102A), accSoft = Color(0xFF1B2747),
-    ok = Color(0xFF4FD6A5), okSoft = Color(0xFF12302A),
-    warn = Color(0xFFFFB95C), warnSoft = Color(0xFF33281A),
-    bad = Color(0xFFFF8589), badSoft = Color(0xFF361D23),
-    vio = Color(0xFFB79BFF), vioSoft = Color(0xFF272142),
-    track = Color(0xFF262C3D), scrim = Color(0xA803050A)
+    name = "dark", dark = true,
+    bg = Color(0xFF0E0E10), surf = Color(0xFF17171A), surf2 = Color(0xFF1F1F23), line = Color(0xFF26262B),
+    text = Color(0xFFF3F3F6), sub = Color(0xFF9A9AA5),
+    acc = Color(0xFFFFB75A), onAcc = Color(0xFF2B1A00), accSoft = Color(0xFF3A2C18),
+    blue = Color(0xFF6E9BFF), blueSoft = Color(0xFF1D2640),
+    ok = Color(0xFF4FD6A5), okSoft = Color(0xFF15312A),
+    warn = Color(0xFFFFB75A), warnSoft = Color(0xFF3A2C18),
+    orange = Color(0xFFFF9A62), orangeSoft = Color(0xFF3A271D),
+    bad = Color(0xFFFF8589), badSoft = Color(0xFF3A1F25),
+    vio = Color(0xFFB79BFF), vioSoft = Color(0xFF2A2345),
+    cyan = Color(0xFF4FD0E8), cyanSoft = Color(0xFF15303A),
+    pink = Color(0xFFFF86C8), pinkSoft = Color(0xFF3A1F32),
+    track = Color(0xFF2A2A30), scrim = Color(0xA8000000)
 )
 
+/** Warm paper, white tiles, deeper icon colours. */
 private val DayPalette = Palette(
-    dark = false,
-    bg = Color(0xFFF3F5F9), surf = Color(0xFFFFFFFF), surf2 = Color(0xFFEDF0F6), line = Color(0xFFE0E4EE),
-    text = Color(0xFF141A2A), sub = Color(0xFF5B647A),
-    acc = Color(0xFF2B5CE6), onAcc = Color(0xFFFFFFFF), accSoft = Color(0xFFE5ECFF),
-    ok = Color(0xFF0E7A55), okSoft = Color(0xFFDDF3EA),
-    warn = Color(0xFF96580A), warnSoft = Color(0xFFFCEED8),
-    bad = Color(0xFFC2313B), badSoft = Color(0xFFFCE5E7),
-    vio = Color(0xFF6B45C9), vioSoft = Color(0xFFEEE8FC),
-    track = Color(0xFFE3E7F0), scrim = Color(0x6B141A2A)
+    name = "day", dark = false,
+    bg = Color(0xFFF5F2EC), surf = Color(0xFFFFFFFF), surf2 = Color(0xFFF0ECE4), line = Color(0xFFE6E1D8),
+    text = Color(0xFF1B1A17), sub = Color(0xFF6F6A60),
+    acc = Color(0xFFF2A13A), onAcc = Color(0xFF2A1700), accSoft = Color(0xFFFBEBD2),
+    blue = Color(0xFF2B5CE6), blueSoft = Color(0xFFE0E8FD),
+    ok = Color(0xFF0E7A55), okSoft = Color(0xFFD9F0E6),
+    warn = Color(0xFF96580A), warnSoft = Color(0xFFF2E6D3),
+    orange = Color(0xFFB4450E), orangeSoft = Color(0xFFF9E4DA),
+    bad = Color(0xFFC2313B), badSoft = Color(0xFFFBE3E5),
+    vio = Color(0xFF6B45C9), vioSoft = Color(0xFFEAE3FA),
+    cyan = Color(0xFF0B7A94), cyanSoft = Color(0xFFD8EEF2),
+    pink = Color(0xFFB5307E), pinkSoft = Color(0xFFF7E0EC),
+    track = Color(0xFFE8E3DA), scrim = Color(0x6B1B1A17)
+)
+
+/** Deep navy with the app's own blue as the main accent. */
+private val MidnightPalette = Palette(
+    name = "midnight", dark = true,
+    bg = Color(0xFF060A16), surf = Color(0xFF0F1629), surf2 = Color(0xFF151E37), line = Color(0xFF1D2745),
+    text = Color(0xFFEEF2FF), sub = Color(0xFF8E9AB8),
+    acc = Color(0xFF6B9BFF), onAcc = Color(0xFF081230), accSoft = Color(0xFF1B2850),
+    blue = Color(0xFF6B9BFF), blueSoft = Color(0xFF1B2850),
+    ok = Color(0xFF4FD6A5), okSoft = Color(0xFF0F2E2E),
+    warn = Color(0xFFFFB75A), warnSoft = Color(0xFF2E2718),
+    orange = Color(0xFFFF9A62), orangeSoft = Color(0xFF302520),
+    bad = Color(0xFFFF8589), badSoft = Color(0xFF32192A),
+    vio = Color(0xFFB79BFF), vioSoft = Color(0xFF251F47),
+    cyan = Color(0xFF4FD0E8), cyanSoft = Color(0xFF0F2D3C),
+    pink = Color(0xFFFF86C8), pinkSoft = Color(0xFF35193A),
+    track = Color(0xFF1A2340), scrim = Color(0xB0020409)
 )
 
 /** Theme choice shared by every screen. */
 object AppTheme {
-    /** "system", "dark" or "day"; saved in Prefs. */
-    var mode by mutableStateOf("system")
+    /** "dark", "day" or "midnight"; an older "system" choice follows the phone. Saved in Prefs. */
+    var mode by mutableStateOf("dark")
     var colors by mutableStateOf(DarkPalette)
 }
 
@@ -101,12 +133,14 @@ private val type = Typography(
 
 @Composable
 fun DLTheme(content: @Composable () -> Unit) {
-    val dark = when (AppTheme.mode) {
-        "dark" -> true
-        "day" -> false
-        else -> isSystemInDarkTheme()
+    val system = isSystemInDarkTheme()
+    val colors = when (AppTheme.mode) {
+        "dark" -> DarkPalette
+        "day" -> DayPalette
+        "midnight" -> MidnightPalette
+        else -> if (system) DarkPalette else DayPalette
     }
-    val colors = if (dark) DarkPalette else DayPalette
+    val dark = colors.dark
     AppTheme.colors = colors
 
     // Status and navigation bar icons must contrast with the theme.

@@ -1,6 +1,10 @@
 # 🚀 What's new
 
 ## ✨ New
+- 🍱 **Bento design**: new Home, Details, Browser and Settings pages with colour icon tiles, and three themes: **Dark** (charcoal and amber), **Day** (warm paper) and **Midnight** (deep navy and blue). Pick one in **Settings → Appearance**.
+- 🧭 **Bottom dock** with Downloads, Browser, Schedule and Settings. It stays visible in the browser too.
+- ⏰ **Schedule page**: see and change the active hours, and the downloads waiting for them.
+- 📂 **Found files panel** in the browser, with a download button on each file.
 - 🧲 **Torrent peers**: seeds, leechers (connected and in the swarm), upload speed and trackers on the details page, and S/L counts on the home list.
 - 🌐 **Better browser**: sites no longer see a WebView (sign-in and video pages work more often), file upload buttons work, third-party cookies and mixed content are allowed, pinch to zoom, and a **Desktop site** switch in the menu. Magnet links in a page open the torrent file picker.
 - 🧲 **Torrents**: magnet links and .torrent files, with a file picker so you download only the files you tick.

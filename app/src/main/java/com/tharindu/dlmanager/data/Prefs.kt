@@ -6,9 +6,9 @@ import java.time.LocalDate
 class Prefs(context: Context) {
     private val store = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** "system", "dark" or "day". */
+    /** "dark", "day" or "midnight" ("system" from older versions follows the phone). */
     var theme: String
-        get() = store.getString("theme", "system") ?: "system"
+        get() = store.getString("theme", "dark") ?: "dark"
         set(value) = store.edit().putString("theme", value).apply()
 
     /** Bytes downloaded since midnight. */

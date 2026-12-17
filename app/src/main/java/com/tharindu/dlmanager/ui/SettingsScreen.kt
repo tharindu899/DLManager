@@ -3,12 +3,10 @@ package com.tharindu.dlmanager.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.rememberCoroutineScope
-import com.tharindu.dlmanager.data.AppDatabase
-import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,28 +23,49 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tharindu.dlmanager.BuildConfig
+import com.tharindu.dlmanager.data.AppDatabase
 import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.download.RateLimiter
-import com.tharindu.dlmanager.download.Scheduler
 import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.update.Updater
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 private fun speedLabel(kb: Int) = when {
     kb == 0 -> "Off"
@@ -55,11 +73,8 @@ private fun speedLabel(kb: Int) = when {
     else -> "${kb / 1024} MB/s"
 }
 
-private fun themeLabel(mode: String) = when (mode) {
-    "dark" -> "Dark"
-    "day" -> "Day"
-    else -> "System"
-}
+/** "01:00", the way the mockups show the active hours. */
+fun hourLabel(hour: Int): String = String.format(Locale.US, "%02d:00", hour)
 
 @Composable
 fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
@@ -77,6 +92,7 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var chargingOnly by remember { mutableStateOf(prefs.chargingOnly) }
     var autoFolders by remember { mutableStateOf(prefs.autoFolders) }
     var clearing by remember { mutableStateOf(false) }
+    var hours by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var showUpdate by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
@@ -101,85 +117,73 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
         }
     }
 
-    // Embedded under the home bottom bar, which already covers the navigation bar inset.
+    // Embedded under the dock, which already covers the navigation bar inset.
     val insets = if (embedded) Modifier.statusBarsPadding() else Modifier.systemBarsPadding()
     Column(Modifier.fillMaxSize().background(C.bg).then(insets)) {
-        AppBar("Settings", "DL Manager v${BuildConfig.VERSION_NAME}", onClose)
+        Txt("Settings", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 10.dp), size = 30, weight = FontWeight.ExtraBold)
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Group("Appearance") {
-                Tabs(
-                    listOf("system", "dark", "day"), AppTheme.mode,
-                    { prefs.theme = it; AppTheme.mode = it },
-                    Modifier.padding(vertical = 8.dp)
-                ) { themeLabel(it) }
-            }
-            Group("Downloads") {
-                Choice("Downloads at once", "Others wait in the queue", maxActive, listOf(1, 2, 3, 4, 5), 3, { "$it" }) {
-                    maxActive = it; prefs.maxActive = it
-                }
-                Separator()
-                Choice("Default threads", "Connections per file", threads, listOf(4, 8, 16, 32), 2, { "$it" }) {
-                    threads = it; prefs.threads = it
-                }
-                Separator()
-                Choice("Speed limit", "Shared by all downloads", limit, listOf(0, 256, 512, 1024, 2048, 5120, 10240), 2, ::speedLabel) {
+            Group("Appearance") { ThemePicker(prefs) }
+            Group("Network") {
+                Switch(Icons.Outlined.Wifi, C.ok, C.okSoft, "Wi-Fi only", "Wait when on mobile data", wifiOnly) { wifiOnly = it; prefs.wifiOnly = it }
+                Choice(
+                    Icons.Outlined.FlashOn, C.warn, C.warnSoft, "Speed limit", "Shared by all downloads",
+                    limit, listOf(0, 256, 512, 1024, 2048, 5120, 10240), 2, ::speedLabel
+                ) {
                     limit = it; prefs.speedLimitKb = it
                     RateLimiter.bytesPerSecond = it * 1024L
                 }
+                Switch(Icons.Outlined.BatteryChargingFull, C.warn, C.warnSoft, "Charging only", "Wait until the phone is charging", chargingOnly) { chargingOnly = it; prefs.chargingOnly = it }
+                Switch(Icons.Outlined.Replay, C.cyan, C.cyanSoft, "Auto resume", "Retry after network errors", autoResume) { autoResume = it; prefs.autoResume = it }
             }
-            Group("Storage") {
-                SettingRow(
-                    "Save to", "Where finished files go",
-                    Modifier.clickable { pickFolder = true }
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Txt(folder, size = 12, weight = FontWeight.Bold, color = C.acc, mono = true)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = C.acc)
-                    }
-                }
-                Separator()
-                Switch("Sort into folders", "Video, Music, Documents… (Download folder only)", autoFolders) {
-                    autoFolders = it; prefs.autoFolders = it
-                }
-                Separator()
-                SettingRow(
-                    "Clear finished", "Removes them from the list, files stay",
-                    Modifier.clickable { clearing = true }
-                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.acc) }
-            }
-            Group("Schedule") {
-                Choice("Starts", "Scheduled downloads begin", start, (0..23).filter { it != end }, 4, Scheduler::label) {
-                    start = it; prefs.startHour = it
-                }
-                Separator()
-                Choice("Ends", "And pause again", end, (0..23).filter { it != start }, 4, Scheduler::label) {
-                    end = it; prefs.endHour = it
-                }
-            }
-            Group("Network") {
-                Switch("Wi-Fi only", "Wait when on mobile data", wifiOnly) { wifiOnly = it; prefs.wifiOnly = it }
-                Separator()
-                Switch("Charging only", "Wait until the phone is charging", chargingOnly) { chargingOnly = it; prefs.chargingOnly = it }
-                Separator()
-                Switch("Auto resume", "Retry after network errors", autoResume) { autoResume = it; prefs.autoResume = it }
-                Separator()
-                Switch("Catch copied links", "Offer to download on open", catchLinks) { catchLinks = it; prefs.catchLinks = it }
+            Group("Downloads") {
+                Choice(
+                    Icons.Outlined.Download, C.blue, C.blueSoft, "Downloads at once", "Others wait in the queue",
+                    maxActive, listOf(1, 2, 3, 4, 5), 3, { "$it" }
+                ) { maxActive = it; prefs.maxActive = it }
+                Choice(
+                    Icons.Outlined.Layers, C.vio, C.vioSoft, "Default threads", "Connections per file",
+                    threads, listOf(4, 8, 16, 32), 2, { "$it" }
+                ) { threads = it; prefs.threads = it }
+                TileRow(
+                    Icons.Outlined.Schedule, C.orange, C.orangeSoft, "Active hours",
+                    Modifier.clickable { hours = true }, note = "When scheduled downloads run"
+                ) { Value("${hourLabel(start)} – ${hourLabel(end)}") }
+                TileRow(
+                    Icons.Outlined.FolderOpen, C.cyan, C.cyanSoft, "Save to",
+                    Modifier.clickable { pickFolder = true }, note = "Where finished files go"
+                ) { Value(folder) }
+                Switch(
+                    Icons.Outlined.Category, C.pink, C.pinkSoft, "Sort into folders",
+                    "Video, Music, Documents… (Download folder only)", autoFolders
+                ) { autoFolders = it; prefs.autoFolders = it }
+                Switch(Icons.Outlined.ContentPaste, C.blue, C.blueSoft, "Catch copied links", "Offer to download on open", catchLinks) { catchLinks = it; prefs.catchLinks = it }
+                TileRow(
+                    Icons.Outlined.DeleteSweep, C.bad, C.badSoft, "Clear finished",
+                    Modifier.clickable { clearing = true }, note = "Removes them from the list, files stay"
+                ) { Arrow() }
             }
             Group("App") {
-                Switch("Update check on start", "Once each launch", autoUpdate) { autoUpdate = it; prefs.autoUpdate = it }
-                Separator()
-                SettingRow(
-                    "Check for updates", "Installed: v${BuildConfig.VERSION_NAME}",
+                Switch(Icons.Outlined.SystemUpdate, C.vio, C.vioSoft, "Update check on start", "Once each launch", autoUpdate) { autoUpdate = it; prefs.autoUpdate = it }
+                TileRow(
+                    Icons.Outlined.Sync, C.blue, C.blueSoft, "Check for updates",
                     Modifier.clickable {
                         Updater.check()
                         showUpdate = true
                     }
-                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.acc) }
+                ) { Value("v${BuildConfig.VERSION_NAME}") }
             }
         }
+    }
+    if (hours) {
+        HoursSheet(
+            start, end,
+            onStart = { start = it; prefs.startHour = it },
+            onEnd = { end = it; prefs.endHour = it },
+            onDismiss = { hours = false }
+        )
     }
     if (pickFolder) {
         AppSheet("Save to", onDismiss = { pickFolder = false }) {
@@ -218,35 +222,114 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
     if (showUpdate) UpdateDialog { showUpdate = false }
 }
 
+/** Dark, Day and Midnight as small previews; the open one has a coloured frame. */
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Caption(title, Modifier.padding(start = 4.dp))
-        Column(Modifier.fillMaxWidth().card().padding(horizontal = 12.dp), content = content)
+private fun ThemePicker(prefs: Prefs) {
+    val options = listOf(
+        Triple("dark", "Dark", Color(0xFF0E0E10)),
+        Triple("day", "Day", Color(0xFFF5F2EC)),
+        Triple("midnight", "Midnight", Color(0xFF060A16))
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { (key, label, bg) ->
+            val on = C.name == key
+            val frame = when (key) {
+                "midnight" -> Color(0xFF6B9BFF)
+                "day" -> Color(0xFFF2A13A)
+                else -> Color(0xFFFFB75A)
+            }
+            val bar = when (key) {
+                "day" -> Color.White
+                "midnight" -> Color(0xFF151E37)
+                else -> Color(0xFF1F1F23)
+            }
+            val first = if (key == "midnight") Color(0xFF6B9BFF) else Color(0xFFFFA64D)
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                    .selectable(selected = on, role = Role.RadioButton) { prefs.theme = key; AppTheme.mode = key },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(18.dp)).background(bg)
+                        .border(if (on) 2.dp else 1.dp, if (on) frame else C.line, RoundedCornerShape(18.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(bar))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(first, Color(0xFF8B5CF6), Color(0xFF10B981)).forEach {
+                            Box(Modifier.size(11.dp).clip(CircleShape).background(it))
+                        }
+                    }
+                }
+                Txt(label, size = 13, weight = if (on) FontWeight.ExtraBold else FontWeight.Medium, color = if (on) C.text else C.sub)
+            }
+        }
+    }
+}
+
+/** Start and end of the window in which scheduled downloads run. */
+@Composable
+fun HoursSheet(start: Int, end: Int, onStart: (Int) -> Unit, onEnd: (Int) -> Unit, onDismiss: () -> Unit) {
+    AppSheet("Active hours", onDismiss = onDismiss) {
+        Txt("Scheduled downloads begin at the start and pause again at the end.", size = 12, color = C.sub, lines = 3)
+        Caption("Starts")
+        OptionGrid((0..23).filter { it != end }, start, 4, ::hourLabel, onStart)
+        Caption("Ends")
+        OptionGrid((0..23).filter { it != start }, end, 4, ::hourLabel, onEnd)
     }
 }
 
 @Composable
-private fun Separator() = Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Caption(title, Modifier.padding(start = 6.dp))
+        Column(Modifier.fillMaxWidth().card(22.dp).padding(horizontal = 12.dp, vertical = 4.dp), content = content)
+    }
+}
 
 @Composable
-private fun SettingRow(title: String, note: String, modifier: Modifier, end: @Composable () -> Unit) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Column(Modifier.weight(1f)) {
-            Txt(title, size = 13, weight = FontWeight.ExtraBold)
-            Txt(note, size = 11, weight = FontWeight.Medium, color = C.sub)
+private fun Value(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Txt(text, size = 13, weight = FontWeight.Medium, color = C.sub, mono = true)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = C.sub)
+    }
+}
+
+@Composable
+private fun Arrow() = Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = C.sub)
+
+/** Rows of equal buttons, one picked. */
+@Composable
+private fun <T> OptionGrid(options: List<T>, value: T, columns: Int, format: (T) -> String, onPick: (T) -> Unit) {
+    options.chunked(columns).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { option ->
+                val on = option == value
+                Row(
+                    Modifier.weight(1f).height(46.dp)
+                        .panel(if (on) C.accSoft else C.surf2, if (on) C.acc else C.line, 14.dp)
+                        .selectable(selected = on, role = Role.RadioButton) { onPick(option) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (on && columns < 4) Icon(Icons.Filled.Check, null, Modifier.padding(end = 6.dp).size(15.dp), tint = C.acc)
+                    Txt(format(option), size = 12, weight = FontWeight.Bold, color = if (on) C.acc else C.text, mono = true)
+                }
+            }
+            // Keep widths equal when the last row is short.
+            repeat(columns - row.size) { Box(Modifier.weight(1f)) }
         }
-        end()
     }
 }
 
 /** A setting that opens a sheet of options laid out in [columns]. */
 @Composable
 private fun <T> Choice(
+    icon: ImageVector,
+    tint: Color,
+    soft: Color,
     title: String,
     note: String,
     value: T,
@@ -256,44 +339,29 @@ private fun <T> Choice(
     onPick: (T) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
-    SettingRow(title, note, Modifier.clickable { open = true }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(format(value), size = 12, weight = FontWeight.Bold, color = C.acc, mono = true)
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = C.acc)
-        }
-    }
+    TileRow(icon, tint, soft, title, Modifier.clickable { open = true }, note = note) { Value(format(value)) }
     if (open) {
         AppSheet(title, onDismiss = { open = false }) {
             Txt(note, size = 12, color = C.sub)
-            options.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { option ->
-                        val on = option == value
-                        Row(
-                            Modifier.weight(1f).height(44.dp)
-                                .panel(if (on) C.accSoft else C.surf2, if (on) C.acc else C.line, 12.dp)
-                                .selectable(selected = on, role = Role.RadioButton) {
-                                    open = false
-                                    onPick(option)
-                                },
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (on && columns < 4) Icon(Icons.Filled.Check, null, Modifier.padding(end = 6.dp).size(15.dp), tint = C.acc)
-                            Txt(format(option), size = 12, weight = FontWeight.Bold, color = if (on) C.acc else C.text, mono = true)
-                        }
-                    }
-                    // Keep widths equal when the last row is short.
-                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
-                }
+            OptionGrid(options, value, columns, format) {
+                open = false
+                onPick(it)
             }
         }
     }
 }
 
 @Composable
-private fun Switch(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    SettingRow(title, note, Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange)) {
+private fun Switch(
+    icon: ImageVector,
+    tint: Color,
+    soft: Color,
+    title: String,
+    note: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    TileRow(icon, tint, soft, title, Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange), note = note) {
         Toggle(checked)
     }
 }

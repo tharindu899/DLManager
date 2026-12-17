@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -77,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -151,6 +155,8 @@ fun BrowserScreen(
     onClose: () -> Unit,
     startUrl: String = HOME_PAGE,
     standalone: Boolean = false,
+    /** Called with each page the browser is on, so the dock can reopen it later. */
+    onPage: (String) -> Unit = {},
     onDownload: (url: String, headers: String) -> Unit
 ) {
     val focus = LocalFocusManager.current
@@ -164,6 +170,7 @@ fun BrowserScreen(
     val found = remember { mutableStateListOf<String>() }
     var streams by remember { mutableStateOf(false) }
     var showFound by remember { mutableStateOf(false) }
+    var panelOpen by rememberSaveable { mutableStateOf(true) }
     val context = LocalContext.current
     val store = remember { Bookmarks(context) }
     var bookmarks by remember { mutableStateOf(store.all()) }
@@ -191,6 +198,7 @@ fun BrowserScreen(
         showStart = false
         pageUrl = url
         address = url
+        onPage(url)
         webView?.loadUrl(url)
     }
 
@@ -231,7 +239,7 @@ fun BrowserScreen(
         when {
             showStart -> onClose()
             view != null && view.canGoBack() -> view.goBack()
-            fromStart -> { showStart = true; address = "" }
+            fromStart -> { showStart = true; address = ""; onPage(HOME_PAGE) }
             else -> onClose()
         }
     }
@@ -263,12 +271,11 @@ fun BrowserScreen(
         if (!standalone) {
             Row(
                 // The bar paints the status bar area too, so it is always visible.
-                Modifier.fillMaxWidth().background(C.surf).statusBarsPadding()
-                    .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().background(C.bg).statusBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconBtn(Icons.Filled.Close, "Close browser", onClose)
                 // Show a short address until the field is being edited.
                 val shown = if (editing) address else shortUrl(address)
                 BasicTextField(
@@ -276,7 +283,7 @@ fun BrowserScreen(
                     onValueChange = { address = it },
                     modifier = Modifier.weight(1f).onFocusChanged { editing = it.isFocused },
                     singleLine = true,
-                    textStyle = TextStyle(color = C.text, fontSize = 12.sp, fontFamily = Mono, fontWeight = FontWeight.Medium),
+                    textStyle = TextStyle(color = C.text, fontSize = 14.sp, fontFamily = Sans, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(C.acc),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = {
@@ -285,32 +292,36 @@ fun BrowserScreen(
                     }),
                     decorationBox = { input ->
                         Row(
-                            Modifier.height(44.dp).panel(C.surf2, radius = 12.dp).padding(horizontal = 12.dp),
+                            Modifier.height(50.dp).panel(C.surf, C.line, 18.dp).padding(start = 14.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val secure = pageUrl.startsWith("https://")
                             Icon(
-                                if (secure) Icons.Outlined.Lock else Icons.Outlined.Info,
+                                if (showStart || secure) Icons.Outlined.Language else Icons.Outlined.Info,
                                 if (secure) "Secure page" else "Not secure",
-                                Modifier.size(14.dp),
-                                tint = if (secure) C.ok else C.warn
+                                Modifier.size(20.dp),
+                                tint = if (showStart || secure) C.cyan else C.warn
                             )
-                            Box(Modifier.weight(1f).padding(start = 8.dp)) { input() }
+                            Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                                if (shown.isEmpty()) Txt("Search or paste a link", color = C.sub, size = 14, weight = FontWeight.Medium)
+                                input()
+                            }
+                            IconBtn(
+                                if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                if (saved) "Remove bookmark" else "Add bookmark",
+                                { if (saved) removing = true else bookmarkPage() },
+                                tint = C.warn, color = Color.Transparent, border = Color.Transparent,
+                                size = 42.dp, iconSize = 20.dp
+                            )
                         }
                     }
                 )
-                IconBtn(
-                    if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                    if (saved) "Remove bookmark" else "Add bookmark",
-                    { if (saved) removing = true else bookmarkPage() },
-                    tint = if (saved) C.warn else C.text
-                )
                 Box {
-                    IconBtn(Icons.Filled.MoreVert, "More", { menuOpen = true })
+                    IconBtn(Icons.Filled.MoreVert, "More", { menuOpen = true }, size = 50.dp)
                     DropdownMenu(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         containerColor = C.surf,
                         border = BorderStroke(1.dp, C.line)
                     ) {
@@ -364,6 +375,7 @@ fun BrowserScreen(
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 pageUrl = url
                                 address = url
+                                onPage(url)
                                 found.clear()
                                 streams = false
                             }
@@ -376,6 +388,7 @@ fun BrowserScreen(
                                 }
                                 pageUrl = url
                                 address = url
+                                onPage(url)
                                 canBack = view.canGoBack()
                                 canForward = view.canGoForward()
                             }
@@ -487,20 +500,32 @@ fun BrowserScreen(
             }
         }
         if (!standalone) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
-            Row(Modifier.fillMaxWidth().background(C.surf).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                NavItem(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", Modifier.weight(1f), C.text, { webView?.goBack() }, enabled = canBack)
-                NavItem(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", Modifier.weight(1f), C.text, { webView?.goForward() }, enabled = canForward)
-                NavItem(Icons.Filled.Refresh, "Reload", Modifier.weight(1f), C.text, { webView?.reload() })
-                NavItem(Icons.Outlined.Home, "Home", Modifier.weight(1f), C.text, { focus.clearFocus(); showStart = true; address = "" })
-                NavItem(
-                    if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                    "Bookmark", Modifier.weight(1f), if (saved) C.warn else C.text,
-                    { if (saved) removing = true else bookmarkPage() }
+            if (found.isNotEmpty() || streams) {
+                FoundPanel(
+                    found = found,
+                    streams = streams,
+                    open = panelOpen,
+                    onToggle = { panelOpen = !panelOpen },
+                    onAll = { showFound = true },
+                    pageTitle = webView?.title.orEmpty(),
+                    headersFor = ::headersFor,
+                    onPick = { url, headers, name ->
+                        NameHint.name = name
+                        onDownload(url, headers)
+                    }
                 )
-                NavItem(
-                    Icons.Filled.Download, "Files", Modifier.weight(1f), C.acc, { showFound = true },
-                    badge = if (found.isEmpty()) "" else "${found.size}"
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            // The dock below this bar is the app's own; this one belongs to the page.
+            Row(Modifier.fillMaxWidth().background(C.bg).padding(horizontal = 8.dp)) {
+                ToolBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", C.text, Modifier.weight(1f), { webView?.goBack() }, enabled = canBack)
+                ToolBtn(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", C.text, Modifier.weight(1f), { webView?.goForward() }, enabled = canForward)
+                ToolBtn(Icons.Filled.Refresh, "Reload", C.ok, Modifier.weight(1f), { webView?.reload() })
+                ToolBtn(Icons.Outlined.Home, "Home", C.blue, Modifier.weight(1f), { focus.clearFocus(); showStart = true; address = ""; onPage(HOME_PAGE) })
+                ToolBtn(
+                    if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    "Bookmark", C.warn, Modifier.weight(1f),
+                    { if (saved) removing = true else bookmarkPage() }
                 )
             }
         }
@@ -579,41 +604,17 @@ fun BrowserScreen(
                 Txt("Nothing found yet. Play the video or audio, then look again.", color = C.sub, lines = 3)
             }
             found.forEach { url ->
-                val headers = remember(url) { headersFor(url) }
-                val pageTitle = webView?.title.orEmpty()
-                val urlName = Engine.fileName(null, url)
-                val info by produceState(urlName to "…", url) {
-                    value = withContext(Dispatchers.IO) {
-                        runCatching { Engine.probe(url, RequestHeaders.decode(headers)) }
-                            .map {
-                                Engine.betterName(it.fileName, pageTitle) to
-                                    (if (it.total > 0) formatBytes(it.total) else "?")
-                            }
-                            .getOrDefault(urlName to "?")
-                    }
-                }
-                val name = info.first
-                val size = info.second
-                val kind = fileKind(name)
-                val pick = {
-                    showFound = false
-                    NameHint.name = name
-                    onDownload(url, headers)
-                }
-                Row(
-                    Modifier.fillMaxWidth().panel(C.surf2, radius = 14.dp)
-                        .clickable(onClick = pick)
-                        .padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Tile(kind.icon, kind.tint, kind.soft, size = 38.dp)
-                    Column(Modifier.weight(1f)) {
-                        Txt(name, weight = FontWeight.ExtraBold, lines = 2)
-                        Txt("${kind.label} · $size · ${url.substringAfter("://").substringBefore('/')}", size = 11, color = C.sub, mono = true)
-                    }
-                    IconBtn(Icons.Filled.Download, "Download", pick, tint = C.onAcc, color = C.acc, border = C.acc)
-                }
+                FoundRow(
+                    url = url,
+                    pageTitle = webView?.title.orEmpty(),
+                    headers = remember(url) { headersFor(url) },
+                    onPick = { u, h, name ->
+                        showFound = false
+                        NameHint.name = name
+                        onDownload(u, h)
+                    },
+                    background = C.surf2
+                )
             }
             if (streams) {
                 Notice(Icons.Outlined.ErrorOutline, "Streams (HLS/DASH) are not supported yet.", C.warn, C.warnSoft)
@@ -675,6 +676,97 @@ private fun StartLink(title: String, note: String, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Txt(title, weight = FontWeight.ExtraBold)
             Txt(note, size = 11, color = C.sub, mono = true)
+        }
+    }
+}
+
+
+/** One file found on the page: icon, name, size and a download button. The name and size come from a quick probe. */
+@Composable
+private fun FoundRow(
+    url: String,
+    pageTitle: String,
+    headers: String,
+    onPick: (url: String, headers: String, name: String) -> Unit,
+    background: androidx.compose.ui.graphics.Color,
+    compact: Boolean = false
+) {
+    val urlName = Engine.fileName(null, url)
+    val info by produceState(urlName to "…", url) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { Engine.probe(url, RequestHeaders.decode(headers)) }
+                .map {
+                    Engine.betterName(it.fileName, pageTitle) to
+                        (if (it.total > 0) formatBytes(it.total) else "?")
+                }
+                .getOrDefault(urlName to "?")
+        }
+    }
+    val name = info.first
+    val size = info.second
+    val kind = fileKind(name)
+    val pick = { onPick(url, headers, name) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(background)
+            .clickable(onClick = pick)
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Tile(kind.icon, kind.tint, kind.soft, size = 44.dp)
+        Column(Modifier.weight(1f)) {
+            Txt(name, size = 14, weight = FontWeight.Bold, lines = if (compact) 1 else 2)
+            Txt(if (compact) size else "${kind.label} · $size · ${url.substringAfter("://").substringBefore('/')}", size = 12, color = C.sub, mono = true)
+        }
+        IconBtn(Icons.Filled.Download, "Download", pick, tint = C.onAcc, color = C.acc, border = C.acc, size = 44.dp)
+    }
+}
+
+/** Files found on the page, as a rounded panel over the toolbar. Tap the title to fold it. */
+@Composable
+private fun FoundPanel(
+    found: List<String>,
+    streams: Boolean,
+    open: Boolean,
+    onToggle: () -> Unit,
+    onAll: () -> Unit,
+    pageTitle: String,
+    headersFor: (String) -> String,
+    onPick: (url: String, headers: String, name: String) -> Unit
+) {
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(C.surf).border(1.dp, C.line, shape)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Txt("Found files", Modifier.weight(1f), size = 17, weight = FontWeight.ExtraBold)
+            Txt("${found.size}", size = 15, weight = FontWeight.Bold, mono = true)
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                if (open) "Fold" else "Unfold", Modifier.size(20.dp), tint = C.sub
+            )
+        }
+        if (open) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                found.take(3).forEach { url ->
+                    FoundRow(url, pageTitle, remember(url) { headersFor(url) }, onPick, background = C.surf, compact = true)
+                }
+            }
+            if (found.size > 3) {
+                Txt(
+                    "Show all ${found.size}",
+                    Modifier.fillMaxWidth().clickable(onClick = onAll).padding(top = 8.dp, bottom = 4.dp),
+                    size = 12, weight = FontWeight.ExtraBold, color = C.acc, align = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+            if (streams) {
+                Txt("Streams (HLS/DASH) are not supported yet.", Modifier.padding(top = 6.dp), size = 11, color = C.warn, lines = 2)
+            }
         }
     }
 }

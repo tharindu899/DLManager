@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,10 +40,12 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -57,6 +63,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -66,8 +77,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tharindu.dlmanager.BuildConfig
 import com.tharindu.dlmanager.data.AppDatabase
-import com.tharindu.dlmanager.data.Bookmarks
 import com.tharindu.dlmanager.data.Download
+import com.tharindu.dlmanager.data.DownloadType
 import com.tharindu.dlmanager.data.Prefs
 import com.tharindu.dlmanager.download.Engine
 import com.tharindu.dlmanager.data.Status
@@ -90,11 +101,13 @@ import kotlinx.coroutines.withContext
 import com.tharindu.dlmanager.download.addTorrent
 import com.tharindu.dlmanager.download.isTorrentLink
 
-private enum class Filter(val label: String, val matches: (String) -> Boolean) {
-    ALL("All", { true }), ACTIVE("Active", { it != Status.DONE }), DONE("Done", { it == Status.DONE })
-}
+
+private enum class Show { ACTIVE, TORRENTS, QUEUED, DONE }
 
 private enum class Sort(val label: String) { NEWEST("Newest"), NAME("Name"), SIZE("Size"), PROGRESS("Progress") }
+
+/** The four pages of the bottom dock. */
+enum class Tab { DOWNLOADS, BROWSER, SCHEDULE, SETTINGS }
 
 /** [sharedUrl] is a link received from another app's share menu. */
 @Composable
@@ -113,13 +126,13 @@ fun HomeScreen(
     val history by DownloadService.history.collectAsStateWithLifecycle()
     val torrentStats by DownloadService.torrentStats.collectAsStateWithLifecycle()
     val totalHistory by DownloadService.totalHistory.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var show by rememberSaveable { mutableStateOf<Show?>(null) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var addUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var addHeaders by rememberSaveable { mutableStateOf("") }
-    // The page the browser was opened on; null while it is closed.
-    var browseUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    // The dock keeps the browser one tap away; the page it was on is remembered while other tabs are open.
+    var tab by rememberSaveable { mutableStateOf(Tab.DOWNLOADS) }
+    var browseUrl by rememberSaveable { mutableStateOf(HOME_PAGE) }
     var askPause by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -141,7 +154,16 @@ fun HomeScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(Sort.NEWEST) }
     val visible = items
-        .filter { filter.matches(it.status) && it.fileName.contains(query.trim(), ignoreCase = true) }
+        .filter { item ->
+            val shown = when (show) {
+                null -> true
+                Show.ACTIVE -> item.status == Status.ACTIVE
+                Show.TORRENTS -> item.kind == DownloadType.TORRENT
+                Show.QUEUED -> item.status == Status.QUEUED
+                Show.DONE -> item.status == Status.DONE
+            }
+            shown && item.fileName.contains(query.trim(), ignoreCase = true)
+        }
         .let { list ->
             when (sort) {
                 Sort.NEWEST -> list
@@ -191,7 +213,7 @@ fun HomeScreen(
 
     // Android only lets the focused app read the clipboard.
     LaunchedEffect(focused) {
-        if (!focused || !prefs.catchLinks || addUrl != null || browseUrl != null) return@LaunchedEffect
+        if (!focused || !prefs.catchLinks || addUrl != null || tab == Tab.BROWSER) return@LaunchedEffect
         val link = clipboardLink(context)
         if (link != prefs.lastCaughtLink && looksLikeFile(link)) {
             prefs.lastCaughtLink = link
@@ -207,7 +229,7 @@ fun HomeScreen(
         if (!BuildConfig.DEBUG && prefs.autoUpdate && Updater.state.value == UpdateState.Idle) Updater.check()
     }
     LaunchedEffect(update) {
-        if (update is UpdateState.Available && !updateOffered && !settingsOpen) {
+        if (update is UpdateState.Available && !updateOffered && tab != Tab.SETTINGS) {
             updateOffered = true
             showUpdate = true
         }
@@ -216,15 +238,22 @@ fun HomeScreen(
     val running = items.any { it.status == Status.ACTIVE || it.status == Status.QUEUED }
     val paused = items.any { it.status == Status.PAUSED && !it.scheduled }
     val detail = items.firstOrNull { it.id == detailId }
-    val page = browseUrl
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    fun closeSettings() {
-        settingsOpen = false
-        // Apply new limits to waiting downloads and move the alarms.
-        scope.launch {
-            Scheduler.apply(context)
-            if (items.any { it.status == Status.QUEUED || it.status == Status.ACTIVE }) {
-                DownloadService.send(context, DownloadService.ACTION_SYNC)
+    fun select(next: Tab) {
+        if (next == tab) {
+            if (tab == Tab.DOWNLOADS) scope.launch { listState.animateScrollToItem(0) }
+            return
+        }
+        val leaving = tab
+        tab = next
+        if (leaving == Tab.SETTINGS || leaving == Tab.SCHEDULE) {
+            // Apply new limits to waiting downloads and move the alarms.
+            scope.launch {
+                Scheduler.apply(context)
+                if (items.any { it.status == Status.QUEUED || it.status == Status.ACTIVE }) {
+                    DownloadService.send(context, DownloadService.ACTION_SYNC)
+                }
             }
         }
     }
@@ -239,113 +268,131 @@ fun HomeScreen(
             onAction = { act(detail) },
             onDelete = { deleting = detail }
         )
-    } else if (settingsOpen) {
-        // The bottom bar stays visible so the other tabs are one tap away.
-        Column(Modifier.fillMaxSize().background(C.bg)) {
-            Box(Modifier.weight(1f)) { SettingsScreen(onClose = { closeSettings() }, embedded = true) }
-            NavBar(
-                settingsOpen = true,
-                onDownloads = { closeSettings() },
-                onBrowser = { closeSettings(); browseUrl = HOME_PAGE },
-                onAdd = { openAdd(clipboardLink(context)) },
-                onBookmarks = { showBookmarks = true },
-                onSettings = {}
-            )
-        }
-    } else if (page != null) {
-        BrowserScreen(onClose = { browseUrl = null }, startUrl = page) { url, headers ->
-            addHeaders = headers
-            addUrl = url
-        }
     } else {
-        Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
-            Header(
-                running = running,
-                paused = paused,
-                focused = focused,
-                onTheme = {
-                    val next = if (C.dark) "day" else "dark"
-                    prefs.theme = next
-                    AppTheme.mode = next
-                },
-                onPauseAll = { askPause = true }
-            )
-            if (items.isEmpty()) {
-                Empty(
-                    Modifier.weight(1f),
-                    onPaste = { openAdd(clipboardLink(context)) },
-                    onBrowse = { browseUrl = HOME_PAGE }
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    state = listState,
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    item(key = "speed") {
-                        SpeedCard(speeds.values.sum(), totalHistory, items, prefs.todayBytes())
-                    }
-                    item(key = "filter") {
-                        Tabs(Filter.entries, filter, { filter = it }) { f ->
-                            "${f.label} ${items.count { f.matches(it.status) }}"
-                        }
-                    }
-                    item(key = "search") {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Field("Search", query, { query = it }, Icons.Outlined.Search, Modifier.weight(1f))
-                            Box(
-                                Modifier.panel(C.surf2, C.line, 12.dp)
-                                    .clickable { sort = Sort.entries[(sort.ordinal + 1) % Sort.entries.size] }
-                                    .padding(horizontal = 12.dp, vertical = 14.dp)
-                            ) {
-                                Txt("↕ ${sort.label}", size = 12, weight = FontWeight.ExtraBold, color = C.acc)
+        Column(Modifier.fillMaxSize().background(C.bg)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    Tab.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                            Header(searching) {
+                                searching = !searching
+                                if (!searching) query = ""
+                            }
+                            if (items.isEmpty()) {
+                                Empty(
+                                    Modifier.weight(1f),
+                                    onPaste = { openAdd(clipboardLink(context)) },
+                                    onBrowse = { select(Tab.BROWSER) }
+                                )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    state = listState,
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (searching) {
+                                        item(key = "search") {
+                                            Field("Search", query, { query = it }, Icons.Outlined.Search)
+                                        }
+                                    }
+                                    item(key = "speed") { SpeedCard(speeds.values.sum(), totalHistory) }
+                                    item(key = "counts") {
+                                        fun count(test: (Download) -> Boolean) = items.count(test).toString()
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CountTile(
+                                                Icons.Filled.Download, C.blue, C.blueSoft,
+                                                count { it.status == Status.ACTIVE }, "Active", Modifier.weight(1f),
+                                                selected = show == Show.ACTIVE
+                                            ) { show = if (show == Show.ACTIVE) null else Show.ACTIVE }
+                                            CountTile(
+                                                MagnetIcon, C.vio, C.vioSoft,
+                                                count { it.kind == DownloadType.TORRENT }, "Torrents", Modifier.weight(1f),
+                                                selected = show == Show.TORRENTS
+                                            ) { show = if (show == Show.TORRENTS) null else Show.TORRENTS }
+                                            CountTile(
+                                                Icons.Outlined.Schedule, C.orange, C.orangeSoft,
+                                                count { it.status == Status.QUEUED }, "Queued", Modifier.weight(1f),
+                                                selected = show == Show.QUEUED
+                                            ) { show = if (show == Show.QUEUED) null else Show.QUEUED }
+                                            CountTile(
+                                                Icons.Filled.Check, C.ok, C.okSoft,
+                                                count { it.status == Status.DONE }, "Done", Modifier.weight(1f),
+                                                selected = show == Show.DONE
+                                            ) { show = if (show == Show.DONE) null else Show.DONE }
+                                        }
+                                    }
+                                    item(key = "queue") {
+                                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Caption("Queue", Modifier.weight(1f).padding(start = 4.dp))
+                                            Box(
+                                                Modifier.panel(C.surf, C.line, 10.dp)
+                                                    .clickable { sort = Sort.entries[(sort.ordinal + 1) % Sort.entries.size] }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) { Txt("↕ ${sort.label}", size = 11, weight = FontWeight.ExtraBold, color = C.sub) }
+                                            Spacer(Modifier.width(6.dp))
+                                            IconBtn(
+                                                if (running || !paused) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                if (running || !paused) "Pause all" else "Resume all",
+                                                { askPause = true },
+                                                tint = C.sub, size = 32.dp, iconSize = 16.dp,
+                                                enabled = running || paused
+                                            )
+                                        }
+                                    }
+                                    if (visible.isEmpty()) {
+                                        item(key = "empty") {
+                                            Txt(
+                                                if (query.isBlank()) "Nothing in this list." else "No match for \"${query.trim()}\".",
+                                                Modifier.padding(8.dp), color = C.sub
+                                            )
+                                        }
+                                    }
+                                    items(visible, key = { it.id }) { item ->
+                                        DownloadRow(
+                                            item = item,
+                                            speed = speeds[item.id] ?: 0,
+                                            torrent = torrentStats[item.id],
+                                            onOpen = { detailId = item.id },
+                                            onDelete = { deleting = item },
+                                            onAction = { act(item) }
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                    if (visible.isEmpty()) {
-                        item(key = "empty") {
-                            Txt(if (query.isBlank()) "Nothing in this list." else "No match for \"${query.trim()}\".", Modifier.padding(8.dp), color = C.sub)
+                        if (!imeOpen) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp).size(60.dp)
+                                    .panel(C.acc, C.acc, 20.dp)
+                                    .clickable(role = Role.Button) { openAdd(clipboardLink(context)) },
+                                contentAlignment = Alignment.Center
+                            ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(28.dp), tint = C.onAcc) }
                         }
                     }
-                    items(visible, key = { it.id }) { item ->
-                        DownloadRow(
-                            item = item,
-                            speed = speeds[item.id] ?: 0,
-                            torrent = torrentStats[item.id],
-                            onOpen = { detailId = item.id },
-                            onDelete = { deleting = item },
-                            onAction = { act(item) }
-                        )
+                    Tab.BROWSER -> BrowserScreen(
+                        onClose = { select(Tab.DOWNLOADS) },
+                        startUrl = browseUrl,
+                        onPage = { browseUrl = it }
+                    ) { url, headers ->
+                        addHeaders = headers
+                        addUrl = url
                     }
+                    Tab.SCHEDULE -> ScheduleScreen(
+                        items = items,
+                        speeds = speeds,
+                        torrentStats = torrentStats,
+                        onOpen = { detailId = it.id },
+                        onDelete = { deleting = it },
+                        onAction = { act(it) },
+                        onClose = { select(Tab.DOWNLOADS) }
+                    )
+                    Tab.SETTINGS -> SettingsScreen(onClose = { select(Tab.DOWNLOADS) }, embedded = true)
                 }
             }
-            NavBar(
-                onDownloads = { scope.launch { listState.animateScrollToItem(0) } },
-                onBrowser = { browseUrl = HOME_PAGE },
-                onAdd = { openAdd(clipboardLink(context)) },
-                onBookmarks = { showBookmarks = true },
-                onSettings = { settingsOpen = true }
-            )
+            // The keyboard covers the dock, and the browser needs the room.
+            if (!imeOpen) NavBar(tab, ::select)
         }
-    }
-
-    if (showBookmarks) {
-        val store = remember { Bookmarks(context) }
-        var bookmarks by remember { mutableStateOf(store.all()) }
-        BookmarksSheet(
-            items = bookmarks,
-            onOpen = {
-                showBookmarks = false
-                if (settingsOpen) closeSettings()
-                browseUrl = it.url
-            },
-            onDelete = {
-                store.remove(it.url)
-                bookmarks = store.all()
-            },
-            onDismiss = { showBookmarks = false }
-        )
     }
 
     if (askPause) {
@@ -409,79 +456,45 @@ private val FILE_TYPES = setOf(
 
 private fun looksLikeFile(link: String) = isTorrentLink(link) || link.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in FILE_TYPES
 
-private fun networkName(context: Context): String {
-    val manager = context.getSystemService(ConnectivityManager::class.java)
-    val capabilities = manager.activeNetwork?.let { manager.getNetworkCapabilities(it) } ?: return "Offline"
-    return when {
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
-        else -> "Online"
-    }
-}
 
 @Composable
-private fun Header(running: Boolean, paused: Boolean, focused: Boolean, onTheme: () -> Unit, onPauseAll: () -> Unit) {
-    val context = LocalContext.current
-    // Read again when the app comes back to the front.
-    val note = remember(focused, running) {
-        "${formatBytes(Storage.freeBytes(context))} free · ${networkName(context)}"
-    }
+private fun Header(searching: Boolean, onSearch: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Txt("Downloads", size = 21, weight = FontWeight.ExtraBold)
-            Txt(note, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
-        }
+        Txt("DL Manager", Modifier.weight(1f), size = 26, weight = FontWeight.ExtraBold)
         IconBtn(
-            if (C.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-            if (C.dark) "Day theme" else "Dark theme",
-            onTheme
-        )
-        IconBtn(
-            if (running || !paused) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            if (running || !paused) "Pause all" else "Resume all",
-            onPauseAll,
-            enabled = running || paused
+            if (searching) Icons.Filled.Close else Icons.Outlined.Search,
+            if (searching) "Close search" else "Search",
+            onSearch,
+            tint = C.blue, color = C.blueSoft, border = C.blueSoft
         )
     }
 }
 
 @Composable
-private fun SpeedCard(total: Long, history: List<Long>, items: List<Download>, today: Long) {
+private fun SpeedCard(total: Long, history: List<Long>) {
     val speed = formatBytes(total)
-    val value = if (total > 0) speed.substringBefore(' ') else "0"
-    val unit = if (total > 0) speed.substringAfter(' ') + "/s" else "KB/s"
-    fun count(status: String) = items.count { it.status == status }.toString()
-    Column(Modifier.fillMaxWidth().card().padding(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+    val text = if (total > 0) "${speed.substringBefore(' ')} ${speed.substringAfter(' ')}/s" else "0 KB/s"
+    Column(Modifier.fillMaxWidth().card(22.dp).padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Caption("Download speed")
-                Row {
-                    Txt(value, Modifier.alignByBaseline(), size = 28, weight = FontWeight.Bold, mono = true)
-                    Txt(unit, Modifier.alignByBaseline().padding(start = 5.dp), size = 13, color = C.sub, mono = true)
-                }
+                Caption("Speed")
+                Txt(text, Modifier.padding(top = 4.dp), size = 28, weight = FontWeight.Bold, mono = true)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Stat("Active", count(Status.ACTIVE), color = C.acc)
-                Stat("Queued", count(Status.QUEUED))
-                Stat("Done", count(Status.DONE), color = C.ok)
-                Stat("Failed", count(Status.FAILED), color = C.bad)
+            Box(Modifier.size(48.dp).panel(C.warnSoft, radius = 16.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.FlashOn, null, Modifier.size(24.dp), tint = C.warn)
             }
         }
-        Spark(history, Modifier.fillMaxWidth().padding(top = 4.dp).height(34.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Txt("peak ${formatBytes(history.maxOrNull() ?: 0L)}/s", size = 10, color = C.sub, mono = true)
-            Txt("today ${formatBytes(today)}", size = 10, color = C.sub, mono = true)
-        }
+        Spark(history, Modifier.fillMaxWidth().padding(top = 6.dp).height(60.dp), color = C.warn, fillAlpha = 0.2f)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DownloadRow(
+internal fun DownloadRow(
     item: Download,
     speed: Long,
     torrent: TorrentStats? = null,
@@ -491,18 +504,26 @@ private fun DownloadRow(
 ) {
     val context = LocalContext.current
     val kind = fileKind(item.fileName)
+    val isTorrent = item.kind == DownloadType.TORRENT
     val color = when (item.status) {
         Status.PAUSED -> C.warn
         Status.FAILED -> C.bad
         Status.DONE -> C.ok
-        Status.QUEUED -> C.sub
-        else -> C.acc
+        Status.QUEUED -> C.orange
+        else -> if (isTorrent) C.vio else C.blue
     }
-    val size = if (item.status == Status.DONE) formatBytes(item.total) else formatPair(item.downloaded, item.total)
-    val percent = when {
-        item.status == Status.DONE -> "100%"
+    val (tileIcon, tileTint, tileSoft) = when {
+        item.status == Status.DONE -> Triple(kind.icon, kind.tint, kind.soft)
+        item.status == Status.FAILED -> Triple(Icons.Outlined.ErrorOutline, C.bad, C.badSoft)
+        item.status == Status.QUEUED -> Triple(Icons.Outlined.Schedule, C.orange, C.orangeSoft)
+        isTorrent -> Triple(MagnetIcon, C.vio, C.vioSoft)
+        item.status == Status.PAUSED -> Triple(Icons.Filled.Download, C.warn, C.warnSoft)
+        else -> Triple(Icons.Filled.Download, C.blue, C.blueSoft)
+    }
+    val lead = when {
+        item.status == Status.DONE -> formatBytes(item.total)
         item.total > 0 -> "${item.downloaded * 100 / item.total}%"
-        else -> ""
+        else -> formatBytes(item.downloaded)
     }
     val starts = if (item.scheduled) "starts ${Scheduler.label(Prefs(context).startHour)}" else null
     val state: String
@@ -537,28 +558,22 @@ private fun DownloadRow(
             } else left
         }
     }
+    val meta = listOf(lead, state, extra).filter { it.isNotBlank() }.joinToString(" · ")
 
     Row(
         Modifier
             .fillMaxWidth()
-            .card(14.dp)
+            .card(20.dp)
             .combinedClickable(onClick = onOpen, onLongClick = onDelete, onLongClickLabel = "Delete")
-            .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 8.dp),
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Tile(kind.icon, kind.tint, kind.soft)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Txt(item.fileName, size = 13, weight = FontWeight.ExtraBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Txt(size, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
-                Txt(percent, size = 11, mono = true, weight = FontWeight.Bold)
-            }
-            SegBar(listOf(overall(item)), if (item.status == Status.QUEUED) C.acc else color, 4.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt(state, size = 11, color = color, mono = true, weight = FontWeight.Bold)
-                Txt(extra, Modifier.weight(1f), size = 11, color = C.sub, mono = true, weight = FontWeight.Medium, align = TextAlign.End)
-            }
+        Tile(tileIcon, tileTint, tileSoft, size = 46.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt(item.fileName, size = 14, weight = FontWeight.Bold)
+            SegBar(listOf(overall(item)), color, 5.dp)
+            Txt(meta, size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
         }
         val icon = when (item.status) {
             Status.ACTIVE, Status.QUEUED -> Icons.Filled.Pause
@@ -572,7 +587,7 @@ private fun DownloadRow(
             Status.FAILED -> "Retry"
             else -> "Open file"
         }
-        IconBtn(icon, label, onAction, color = C.surf2)
+        IconBtn(icon, label, onAction, tint = C.sub, color = Color.Transparent, border = Color.Transparent, size = 44.dp, iconSize = 20.dp)
     }
 }
 
@@ -583,7 +598,7 @@ private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit)
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
     ) {
-        Tile(Icons.Filled.Download, C.acc, C.accSoft, size = 76.dp)
+        Tile(Icons.Filled.Download, C.blue, C.blueSoft, size = 76.dp)
         Txt("No downloads yet", size = 18, weight = FontWeight.ExtraBold)
         Txt(
             "Copy a link, share it from another app, or find a file in the browser.",
@@ -594,58 +609,43 @@ private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit)
     }
 }
 
+/** The dock: one page each, every icon in its own colour, the open page on a soft pill. */
 @Composable
-private fun NavBar(
-    settingsOpen: Boolean = false,
-    onDownloads: () -> Unit,
-    onBrowser: () -> Unit,
-    onAdd: () -> Unit,
-    onBookmarks: () -> Unit,
-    onSettings: () -> Unit
-) {
-    Column(Modifier.fillMaxWidth().background(C.surf)) {
+fun NavBar(current: Tab, onSelect: (Tab) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(C.bg)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Filled.Download, "Downloads", Modifier.weight(1f), if (settingsOpen) C.sub else C.acc, onDownloads)
-            NavItem(Icons.Outlined.Language, "Browser", Modifier.weight(1f), C.sub, onBrowser)
-            Box(
-                Modifier.size(52.dp).panel(C.acc, C.acc, 16.dp).clickable(role = Role.Button, onClick = onAdd),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(26.dp), tint = C.onAcc) }
-            NavItem(Icons.Outlined.BookmarkBorder, "Bookmarks", Modifier.weight(1f), C.sub, onBookmarks)
-            NavItem(Icons.Outlined.Tune, "Settings", Modifier.weight(1f), if (settingsOpen) C.acc else C.sub, onSettings)
+            NavItem(Icons.Filled.Download, "Downloads", C.blue, C.blueSoft, current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
+            NavItem(Icons.Outlined.Language, "Browser", C.cyan, C.cyanSoft, current == Tab.BROWSER, Modifier.weight(1f)) { onSelect(Tab.BROWSER) }
+            NavItem(Icons.Outlined.Schedule, "Schedule", C.orange, C.orangeSoft, current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
+            NavItem(Icons.Outlined.Tune, "Settings", C.vio, C.vioSoft, current == Tab.SETTINGS, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
         }
     }
 }
 
-/** Icon over a small label, used by both bottom bars. */
 @Composable
-fun NavItem(
+private fun NavItem(
     icon: ImageVector,
     label: String,
+    tint: Color,
+    soft: Color,
+    selected: Boolean,
     modifier: Modifier,
-    color: Color,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    badge: String = ""
+    onClick: () -> Unit
 ) {
-    val tint = if (enabled) color else C.sub.copy(alpha = 0.4f)
-    Box(modifier.height(52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(icon, null, Modifier.size(20.dp), tint = tint)
-            Txt(label, size = 10, weight = FontWeight.ExtraBold, color = tint)
-        }
-        if (badge.isNotEmpty()) {
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 10.dp).panel(C.acc, radius = 8.dp).padding(horizontal = 5.dp)) {
-                Txt(badge, size = 10, weight = FontWeight.Bold, color = C.onAcc, mono = true)
-            }
-        }
+    Column(
+        modifier.height(60.dp).clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            Modifier.width(64.dp).height(32.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (selected) soft else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
+        Txt(label, size = 11, weight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (selected) C.text else C.sub)
     }
 }

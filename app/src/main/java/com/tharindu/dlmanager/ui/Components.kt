@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -57,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.tharindu.dlmanager.data.Download
 import com.tharindu.dlmanager.data.Status
 import com.tharindu.dlmanager.download.Segment
@@ -93,7 +99,7 @@ fun Modifier.panel(color: Color, border: Color = color, radius: Dp = 16.dp): Mod
 }
 
 /** The standard bordered card of the current theme. */
-fun Modifier.card(radius: Dp = 16.dp): Modifier = panel(C.surf, C.line, radius)
+fun Modifier.card(radius: Dp = 20.dp): Modifier = panel(C.surf, C.line, radius)
 
 @Composable
 fun IconBtn(
@@ -109,7 +115,7 @@ fun IconBtn(
     enabled: Boolean = true
 ) {
     Box(
-        modifier.size(size).panel(color, border, 12.dp)
+        modifier.size(size).panel(color, border, 14.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, Modifier.size(iconSize), tint = if (enabled) tint else C.sub.copy(alpha = 0.4f)) }
@@ -129,11 +135,11 @@ fun WideButton(
     val (fill, content, border) = when {
         !enabled -> Triple(C.surf2, C.sub, C.line)
         kind == Kind.PRIMARY -> Triple(C.acc, C.onAcc, C.acc)
-        kind == Kind.GHOST -> Triple(C.surf2, C.text, C.line)
+        kind == Kind.GHOST -> Triple(Color.Transparent, C.text, C.line)
         else -> Triple(C.badSoft, C.bad, C.badSoft)
     }
     Row(
-        modifier.height(46.dp).panel(fill, border, 13.dp)
+        modifier.height(50.dp).panel(fill, border, 16.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -146,10 +152,10 @@ fun WideButton(
 /** Visual only: the surrounding row handles the toggle. */
 @Composable
 fun Toggle(checked: Boolean) {
-    Box(Modifier.size(40.dp, 24.dp).clip(CircleShape).background(if (checked) C.acc else C.track)) {
+    Box(Modifier.size(46.dp, 28.dp).clip(CircleShape).background(if (checked) C.ok else C.track)) {
         Box(
-            Modifier.offset(x = if (checked) 19.dp else 3.dp, y = 3.dp).size(18.dp)
-                .clip(CircleShape).background(if (checked) C.onAcc else C.sub)
+            Modifier.offset(x = if (checked) 21.dp else 3.dp, y = 3.dp).size(22.dp)
+                .clip(CircleShape).background(if (checked) (if (C.dark) C.bg else Color.White) else C.sub)
         )
     }
 }
@@ -158,7 +164,7 @@ fun Toggle(checked: Boolean) {
 @Composable
 fun <T> Tabs(options: List<T>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, label: (T) -> String) {
     Row(
-        modifier.fillMaxWidth().panel(C.surf2, radius = 12.dp).padding(3.dp),
+        modifier.fillMaxWidth().panel(C.surf2, radius = 14.dp).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEach { option ->
@@ -215,8 +221,7 @@ fun segmentParts(item: Download): List<Float> {
 
 /** Speed over the last minute, one point per second. */
 @Composable
-fun Spark(values: List<Long>, modifier: Modifier) {
-    val color = C.acc
+fun Spark(values: List<Long>, modifier: Modifier, color: Color = C.blue, fillAlpha: Float = 0.18f) {
     Canvas(modifier) {
         if (values.size < 2) {
             drawLine(color.copy(alpha = 0.35f), Offset(0f, size.height - 2f), Offset(size.width, size.height - 2f), 2.dp.toPx())
@@ -236,7 +241,7 @@ fun Spark(values: List<Long>, modifier: Modifier) {
         area.lineTo(size.width, size.height)
         area.lineTo(start, size.height)
         area.close()
-        drawPath(area, color.copy(alpha = 0.14f))
+        drawPath(area, color.copy(alpha = fillAlpha))
         drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
@@ -350,17 +355,17 @@ fun fileKind(name: String): FileKind {
     val ext = name.substringAfterLast('.', "").lowercase()
     return when {
         mime.startsWith("video/") -> FileKind(Icons.Outlined.SmartDisplay, C.vio, C.vioSoft, "Video")
-        mime.startsWith("audio/") -> FileKind(Icons.Outlined.MusicNote, C.warn, C.warnSoft, "Audio")
-        mime.startsWith("image/") -> FileKind(Icons.Outlined.Image, C.acc, C.accSoft, "Image")
+        mime.startsWith("audio/") -> FileKind(Icons.Outlined.MusicNote, C.pink, C.pinkSoft, "Audio")
+        mime.startsWith("image/") -> FileKind(Icons.Outlined.Image, C.cyan, C.cyanSoft, "Image")
         ext == "apk" -> FileKind(Icons.Outlined.ViewInAr, C.ok, C.okSoft, "Android app")
-        mime.startsWith("text/") || ext == "pdf" || ext == "epub" -> FileKind(Icons.Outlined.Description, C.acc, C.accSoft, "Document")
+        mime.startsWith("text/") || ext == "pdf" || ext == "epub" -> FileKind(Icons.Outlined.Description, C.blue, C.blueSoft, "Document")
         else -> FileKind(Icons.Outlined.ViewInAr, C.ok, C.okSoft, "File")
     }
 }
 
 @Composable
 fun Tile(icon: ImageVector, tint: Color, soft: Color, size: Dp = 40.dp) {
-    Box(Modifier.size(size).panel(soft, radius = 12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).panel(soft, radius = if (size >= 60.dp) 20.dp else 14.dp), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(size / 2), tint = tint)
     }
 }
@@ -436,4 +441,150 @@ fun ConfirmSheet(
             WideButton(confirm, Modifier.weight(2f), kind, icon, enabled, onConfirm)
         }
     }
+}
+
+
+/** A U shaped magnet, the icon of a torrent. */
+val MagnetIcon: ImageVector by lazy {
+    materialIcon(name = "Magnet") {
+        materialPath {
+            moveTo(5f, 3f)
+            horizontalLineTo(9f)
+            verticalLineTo(11f)
+            arcTo(3f, 3f, 0f, false, false, 15f, 11f)
+            verticalLineTo(3f)
+            horizontalLineTo(19f)
+            verticalLineTo(11f)
+            arcTo(7f, 7f, 0f, false, true, 5f, 11f)
+            close()
+        }
+    }
+}
+
+/** Big rounded tile with a small caption, a colour icon at the corner and a value: the Bento cell. */
+@Composable
+fun StatTile(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    tint: Color,
+    soft: Color,
+    modifier: Modifier = Modifier,
+    valueSize: Int = 22
+) {
+    Column(modifier.card(20.dp).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Caption(label, Modifier.weight(1f))
+            Box(Modifier.size(30.dp).panel(soft, radius = 10.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(16.dp), tint = tint)
+            }
+        }
+        Txt(value, Modifier.padding(top = 6.dp), size = valueSize, weight = FontWeight.Bold, mono = true)
+    }
+}
+
+/** Small counter tile: colour icon on top, number, label. Tap to filter when [onClick] is set. */
+@Composable
+fun CountTile(
+    icon: ImageVector,
+    tint: Color,
+    soft: Color,
+    count: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier.clip(shape).background(C.surf).border(1.dp, if (selected) tint else C.line, shape)
+            .let { if (onClick != null) it.selectable(selected = selected, role = Role.Tab, onClick = onClick) else it }
+            .padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.size(28.dp).panel(soft, radius = 9.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(15.dp), tint = tint)
+        }
+        Column {
+            Txt(count, size = 17, weight = FontWeight.Bold, mono = true)
+            Txt(label, size = 11, weight = FontWeight.Medium, color = C.sub)
+        }
+    }
+}
+
+/** One colour for each of the first eight threads, repeating after that. */
+@Composable
+fun threadColors(): List<Color> = listOf(C.blue, C.vio, C.ok, C.warn, C.orange, C.bad, C.cyan, C.pink)
+
+/** Small tiles that fill from the bottom, one for each thread. */
+@Composable
+fun ThreadTiles(parts: List<Float>, modifier: Modifier = Modifier) {
+    val colors = threadColors()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        parts.indices.chunked(8).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    val part = parts[i].coerceIn(0f, 1f)
+                    Box(
+                        Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp)).background(C.surf2)
+                            .semantics { contentDescription = "Thread ${i + 1}, ${(part * 100).toInt()} percent" },
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(part).background(colors[i % colors.size]))
+                    }
+                }
+                // Keep widths equal when the last row is short.
+                repeat(8 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Centered title with a back button on the left and room for actions on the right. */
+@Composable
+fun CenterBar(title: String, onBack: () -> Unit, end: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        IconBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onBack, Modifier.align(Alignment.CenterStart), iconSize = 24.dp)
+        Txt(
+            title, Modifier.align(Alignment.Center).padding(horizontal = 60.dp),
+            size = 15, weight = FontWeight.ExtraBold, align = TextAlign.Center
+        )
+        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) { end() }
+    }
+}
+
+/** A row with a colour icon tile, a title and something at the end: the Bento settings row. */
+@Composable
+fun TileRow(
+    icon: ImageVector,
+    tint: Color,
+    soft: Color,
+    title: String,
+    modifier: Modifier = Modifier,
+    note: String = "",
+    end: @Composable () -> Unit = {}
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.size(40.dp).panel(soft, radius = 14.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        }
+        Column(Modifier.weight(1f)) {
+            Txt(title, size = 15, weight = FontWeight.Bold)
+            if (note.isNotEmpty()) Txt(note, size = 11, weight = FontWeight.Medium, color = C.sub, lines = 2)
+        }
+        end()
+    }
+}
+
+/** Icon only button of the browser toolbar. */
+@Composable
+fun ToolBtn(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit, enabled: Boolean = true) {
+    Box(
+        modifier.height(48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, label, Modifier.size(24.dp), tint = if (enabled) tint else C.sub.copy(alpha = 0.35f)) }
 }
