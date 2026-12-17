@@ -119,6 +119,19 @@ object Storage {
         return uri.toString()
     }
 
+    fun share(context: Context, uri: String, name: String) {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType(mime(name))
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser = Intent.createChooser(send, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(chooser)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No app can share this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun open(context: Context, uri: String, name: String) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(Uri.parse(uri), mime(name))

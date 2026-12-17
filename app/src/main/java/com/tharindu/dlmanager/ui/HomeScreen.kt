@@ -1,5 +1,26 @@
 package com.tharindu.dlmanager.ui
 
+import android.net.Uri
+import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import java.util.Calendar
+import kotlin.math.roundToInt
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -124,7 +145,7 @@ import com.tharindu.dlmanager.download.isTorrentLink
 
 private enum class Show { ACTIVE, TORRENTS, QUEUED, DONE }
 
-private enum class Sort(val label: String) { NEWEST("Newest"), NAME("Name"), SIZE("Size"), PROGRESS("Progress") }
+private enum class Sort(val label: String) { NEWEST("Queue order"), NAME("Name"), SIZE("Size"), PROGRESS("Progress") }
 
 /** The four pages of the bottom dock. */
 enum class Tab { DOWNLOADS, BROWSER, SCHEDULE, SETTINGS }
@@ -155,6 +176,9 @@ fun HomeScreen(
     var browseUrl by rememberSaveable { mutableStateOf(HOME_PAGE) }
     // The browser hides its bars while the page scrolls down; the dock follows.
     var dockShown by remember { mutableStateOf(true) }
+    var doneOpen by rememberSaveable { mutableStateOf(true) }
+    var doneAll by rememberSaveable { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
     var askPause by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -194,6 +218,14 @@ fun HomeScreen(
                 Sort.PROGRESS -> list.sortedByDescending { overall(it) }
             }
         }
+
+    val failed = visible.filter { it.status == Status.FAILED }
+    val inProgress = visible.filter { it.status != Status.DONE && it.status != Status.FAILED }
+    val finished = visible.filter { it.status == Status.DONE }.let { list ->
+        if (sort == Sort.NEWEST) list.sortedByDescending { if (it.finishedAt > 0) it.finishedAt else it.createdAt } else list
+    }
+    // Dragging only makes sense in the real queue order, with nothing filtered away.
+    val canReorder = sort == Sort.NEWEST && query.isBlank() && show == null && inProgress.size > 1
 
     // Notifications (13+) and, on old Android, writing to the Download folder.
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
@@ -339,6 +371,30 @@ fun HomeScreen(
                                             ) { show = if (show == Show.DONE) null else Show.DONE }
                                         }
                                     }
+                                    if (failed.isNotEmpty()) {
+                                        item(key = "caption_failed") {
+                                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Caption("Needs attention", Modifier.padding(start = 4.dp))
+                                                Spacer(Modifier.width(8.dp))
+                                                Tag("${failed.size}", C.bad, C.badSoft)
+                                                Spacer(Modifier.weight(1f))
+                                                Txt(
+                                                    "Retry all",
+                                                    Modifier.clickable {
+                                                        failed.forEach { DownloadService.send(context, DownloadService.ACTION_RESUME, it.id) }
+                                                    }.padding(horizontal = 6.dp, vertical = 6.dp),
+                                                    size = 12, weight = FontWeight.ExtraBold, color = C.acc
+                                                )
+                                            }
+                                        }
+                                        item(key = "group_failed") {
+                                            DownloadGroup(
+                                                failed, speeds, torrentStats,
+                                                onOpen = { detailId = it.id }, onDelete = { deleting = it }, onAction = { act(it) },
+                                                border = C.bad
+                                            )
+                                        }
+                                    }
                                     item(key = "queue") {
                                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Caption("Queue", Modifier.weight(1f).padding(start = 4.dp))
@@ -365,15 +421,49 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    items(visible, key = { it.id }) { item ->
-                                        DownloadRow(
-                                            item = item,
-                                            speed = speeds[item.id] ?: 0,
-                                            torrent = torrentStats[item.id],
-                                            onOpen = { detailId = item.id },
-                                            onDelete = { deleting = item },
-                                            onAction = { act(item) }
-                                        )
+                                    if (inProgress.isNotEmpty()) {
+                                        item(key = "group_active") {
+                                            DownloadGroup(
+                                                inProgress, speeds, torrentStats,
+                                                onOpen = { detailId = it.id }, onDelete = { deleting = it }, onAction = { act(it) },
+                                                header = { QueueSummary(inProgress, speeds) },
+                                                onReorder = if (canReorder) { ids ->
+                                                    scope.launch { ids.forEachIndexed { i, id -> dao.setOrder(id, i + 1) } }
+                                                } else null
+                                            )
+                                        }
+                                    }
+                                    if (finished.isNotEmpty()) {
+                                        item(key = "caption_done") {
+                                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Row(
+                                                    Modifier.weight(1f).clickable { doneOpen = !doneOpen }.padding(vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        if (doneOpen) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        if (doneOpen) "Fold" else "Unfold", Modifier.size(18.dp), tint = C.sub
+                                                    )
+                                                    Caption("Completed · ${finished.size}", Modifier.padding(start = 2.dp))
+                                                }
+                                                Txt(
+                                                    "Clear", Modifier.clickable { clearing = true }.padding(horizontal = 6.dp, vertical = 6.dp),
+                                                    size = 12, weight = FontWeight.ExtraBold, color = C.acc
+                                                )
+                                            }
+                                        }
+                                        item(key = "group_done") {
+                                            AnimatedVisibility(
+                                                visible = doneOpen,
+                                                enter = expandVertically(tween(240)) + fadeIn(tween(240)),
+                                                exit = shrinkVertically(tween(240)) + fadeOut(tween(160))
+                                            ) {
+                                                DoneGroup(
+                                                    finished, doneAll, { doneAll = it }, speeds, torrentStats,
+                                                    onOpen = { detailId = it.id }, onDelete = { deleting = it }, onAction = { act(it) }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -454,6 +544,21 @@ fun HomeScreen(
                     addDownload(context, it, Engine.fileName(null, Engine.unwrap(it)), prefs.threads, "", false)
                 }
             }
+        }
+    }
+
+    if (clearing) {
+        ConfirmSheet(
+            title = "Clear finished downloads?",
+            confirm = "Clear",
+            kind = Kind.DANGER,
+            onConfirm = {
+                clearing = false
+                scope.launch { dao.deleteDone() }
+            },
+            onDismiss = { clearing = false }
+        ) {
+            Txt("Finished downloads leave this list. The files stay on your phone.", size = 12, color = C.sub, lines = 3)
         }
     }
 
@@ -566,10 +671,23 @@ internal fun DownloadRow(
     torrent: TorrentStats? = null,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    /** Inside a [DownloadGroup]: no card of its own. */
+    grouped: Boolean = false,
+    /** Drag handle or similar, drawn before the icon. */
+    leading: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val kind = fileKind(item.fileName)
+    // Finished photos and videos show a small preview instead of the icon.
+    val thumb by produceState<ImageBitmap?>(null, item.savedUri, item.status) {
+        val uri = item.savedUri
+        if (item.status == Status.DONE && uri != null && Build.VERSION.SDK_INT >= 29 && (kind.label == "Video" || kind.label == "Image")) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.loadThumbnail(Uri.parse(uri), Size(160, 160), null).asImageBitmap() }.getOrNull()
+            }
+        }
+    }
     val isTorrent = item.kind == DownloadType.TORRENT
     val color = when (item.status) {
         Status.PAUSED -> C.warn
@@ -629,13 +747,17 @@ internal fun DownloadRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .card(20.dp)
+            .then(if (grouped) Modifier else Modifier.card(20.dp))
             .combinedClickable(onClick = onOpen, onLongClick = onDelete, onLongClickLabel = "Delete")
-            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            .padding(start = if (leading != null) 6.dp else 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Tile(tileIcon, tileTint, tileSoft, size = 46.dp)
+        leading?.invoke()
+        val bitmap = thumb
+        if (bitmap != null) {
+            Image(bitmap, null, Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+        } else Tile(tileIcon, tileTint, tileSoft, size = 46.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Txt(item.fileName, size = 14, weight = FontWeight.Bold)
             SegBar(listOf(overall(item)), color, 5.dp)
@@ -653,7 +775,21 @@ internal fun DownloadRow(
             Status.FAILED -> "Retry"
             else -> "Open file"
         }
-        IconBtn(icon, label, onAction, tint = C.sub, color = Color.Transparent, border = Color.Transparent, size = 44.dp, iconSize = 20.dp)
+        if (item.status == Status.DONE) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(
+                    Modifier.panel(C.surf2, C.line, 10.dp).clickable(role = Role.Button, onClick = onAction)
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) { Txt("Open", size = 11, weight = FontWeight.ExtraBold) }
+                IconBtn(
+                    Icons.Outlined.Share, "Share",
+                    { item.savedUri?.let { Storage.share(context, it, item.fileName) } },
+                    tint = C.sub, color = Color.Transparent, border = Color.Transparent, size = 40.dp, iconSize = 18.dp
+                )
+            }
+        } else {
+            IconBtn(icon, label, onAction, tint = C.sub, color = Color.Transparent, border = Color.Transparent, size = 44.dp, iconSize = 20.dp)
+        }
     }
 }
 
@@ -723,5 +859,174 @@ private fun NavItem(
             contentAlignment = Alignment.Center
         ) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
         Txt(label, size = 11, weight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (selected) C.text else C.sub)
+    }
+}
+
+/** Several downloads in one rounded box, separated by thin lines. Rows swipe open; the grip drags them. */
+@Composable
+private fun DownloadGroup(
+    list: List<Download>,
+    speeds: Map<Long, Long>,
+    torrentStats: Map<Long, TorrentStats>,
+    onOpen: (Download) -> Unit,
+    onDelete: (Download) -> Unit,
+    onAction: (Download) -> Unit,
+    border: Color = C.line,
+    header: (@Composable () -> Unit)? = null,
+    onReorder: ((List<Long>) -> Unit)? = null
+) {
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var rowH by remember { mutableFloatStateOf(0f) }
+    val dragIndex = list.indexOfFirst { it.id == dragId }
+    val target = if (dragIndex >= 0 && rowH > 0f) (dragIndex + (dragY / rowH).roundToInt()).coerceIn(0, list.lastIndex) else -1
+    val commit by rememberUpdatedState {
+        if (dragIndex >= 0 && target >= 0 && target != dragIndex) {
+            val moved = list.toMutableList()
+            moved.add(target, moved.removeAt(dragIndex))
+            onReorder?.invoke(moved.map { it.id })
+        }
+        dragId = null
+        dragY = 0f
+    }
+
+    Column(Modifier.fillMaxWidth().panel(C.surf, border, 22.dp)) {
+        header?.invoke()
+        list.forEachIndexed { index, item ->
+            key(item.id) {
+                val dragging = index == dragIndex
+                val shift = when {
+                    dragIndex < 0 -> 0f
+                    dragging -> dragY
+                    dragIndex < target && index in (dragIndex + 1)..target -> -rowH
+                    dragIndex > target && index in target until dragIndex -> rowH
+                    else -> 0f
+                }
+                val settled by animateFloatAsState(shift, tween(160), label = "shift")
+                val label = when (item.status) {
+                    Status.ACTIVE, Status.QUEUED -> "Pause"
+                    Status.PAUSED -> "Resume"
+                    Status.FAILED -> "Retry"
+                    else -> "Open"
+                }
+                Box(
+                    Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) shift else settled }
+                        .onSizeChanged { rowH = it.height.toFloat() }
+                ) {
+                    SwipeReveal(
+                        actions = listOf(
+                            SwipeAction(label, C.acc, C.onAcc) { onAction(item) },
+                            SwipeAction("Delete", C.bad, Color.White) { onDelete(item) }
+                        ),
+                        background = if (dragging) C.surf2 else C.surf
+                    ) {
+                        DownloadRow(
+                            item = item,
+                            speed = speeds[item.id] ?: 0,
+                            torrent = torrentStats[item.id],
+                            onOpen = { onOpen(item) },
+                            onDelete = { onDelete(item) },
+                            onAction = { onAction(item) },
+                            grouped = true,
+                            leading = if (onReorder != null) {
+                                {
+                                    Box(
+                                        Modifier.size(width = 26.dp, height = 46.dp).pointerInput(item.id) {
+                                            detectDragGestures(
+                                                onDragStart = { dragId = item.id; dragY = 0f },
+                                                onDragEnd = { commit() },
+                                                onDragCancel = { dragId = null; dragY = 0f },
+                                                onDrag = { change, amount -> change.consume(); dragY += amount.y }
+                                            )
+                                        },
+                                        contentAlignment = Alignment.Center
+                                    ) { Icon(Icons.Outlined.DragHandle, "Drag to reorder", Modifier.size(20.dp), tint = C.sub.copy(alpha = 0.7f)) }
+                                }
+                            } else null
+                        )
+                    }
+                    if (index > 0 && !dragging) {
+                        Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = if (onReorder != null) 82.dp else 70.dp, end = 14.dp).height(1.dp).background(C.line))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Finished downloads: a day heading, then the files of that day; three shown until "Show all". */
+@Composable
+private fun DoneGroup(
+    list: List<Download>,
+    all: Boolean,
+    onAll: (Boolean) -> Unit,
+    speeds: Map<Long, Long>,
+    torrentStats: Map<Long, TorrentStats>,
+    onOpen: (Download) -> Unit,
+    onDelete: (Download) -> Unit,
+    onAction: (Download) -> Unit
+) {
+    val shown = if (all) list else list.take(3)
+    val midnight = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    fun day(item: Download): String {
+        val at = if (item.finishedAt > 0) item.finishedAt else item.createdAt
+        return when {
+            at >= midnight -> "Today"
+            at >= midnight - 86_400_000L -> "Yesterday"
+            else -> "Earlier"
+        }
+    }
+    Column(Modifier.fillMaxWidth().card(22.dp)) {
+        var last = ""
+        shown.forEachIndexed { index, item ->
+            val label = day(item)
+            if (label != last) {
+                Txt(label, Modifier.padding(start = 14.dp, top = if (index == 0) 10.dp else 12.dp, bottom = 2.dp), size = 11, weight = FontWeight.Bold, color = C.sub)
+                last = label
+            } else {
+                Box(Modifier.fillMaxWidth().padding(start = 70.dp, end = 14.dp).height(1.dp).background(C.line))
+            }
+            SwipeReveal(listOf(SwipeAction("Delete", C.bad, Color.White) { onDelete(item) })) {
+                DownloadRow(
+                    item = item,
+                    speed = speeds[item.id] ?: 0,
+                    torrent = torrentStats[item.id],
+                    onOpen = { onOpen(item) },
+                    onDelete = { onDelete(item) },
+                    onAction = { onAction(item) },
+                    grouped = true
+                )
+            }
+        }
+        if (list.size > 3) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            Txt(
+                if (all) "Show less" else "Show all ${list.size}",
+                Modifier.fillMaxWidth().clickable { onAll(!all) }.padding(vertical = 12.dp),
+                size = 12, weight = FontWeight.ExtraBold, color = C.acc, align = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** Top of the queue box: how many, how fast, how long, and one thin bar for everything together. */
+@Composable
+private fun QueueSummary(list: List<Download>, speeds: Map<Long, Long>) {
+    val speed = list.sumOf { speeds[it.id] ?: 0L }
+    val known = list.filter { it.total > 0 }
+    val total = known.sumOf { it.total }
+    val got = known.sumOf { it.downloaded }
+    val left = if (speed > 0 && total > got) "${formatTime((total - got) / speed)} left" else ""
+    val count = "${list.size} download${if (list.size == 1) "" else "s"}"
+    val rate = if (speed > 0) " · ${formatBytes(speed)}/s" else ""
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Txt(count + rate, Modifier.weight(1f), size = 12, weight = FontWeight.SemiBold, color = C.sub, mono = true)
+            if (left.isNotEmpty()) Txt(left, size = 12, weight = FontWeight.SemiBold, color = C.sub, mono = true)
+        }
+        SegBar(listOf(if (total > 0) got.toFloat() / total else 0f), C.blue, 4.dp, Modifier.padding(top = 8.dp, bottom = 4.dp))
     }
 }

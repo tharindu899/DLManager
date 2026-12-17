@@ -1,5 +1,15 @@
 package com.tharindu.dlmanager.ui
 
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -587,4 +597,49 @@ fun ToolBtn(icon: ImageVector, label: String, tint: Color, modifier: Modifier, o
         modifier.height(48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, Modifier.size(24.dp), tint = if (enabled) tint else C.sub.copy(alpha = 0.35f)) }
+}
+
+
+class SwipeAction(val label: String, val color: Color, val onColor: Color, val onClick: () -> Unit)
+
+/** Content that slides to the right and shows [actions] underneath; a quick fling or half way opens it. */
+@Composable
+fun SwipeReveal(
+    actions: List<SwipeAction>,
+    modifier: Modifier = Modifier,
+    background: Color = C.surf,
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val actionWidth = 84.dp
+    val reveal = with(LocalDensity.current) { actionWidth.toPx() * actions.size }
+    val offset = remember { Animatable(0f) }
+    Box(modifier.fillMaxWidth()) {
+        Row(Modifier.matchParentSize()) {
+            actions.forEach { action ->
+                Box(
+                    Modifier.width(actionWidth).fillMaxHeight().background(action.color)
+                        .clickable(role = Role.Button) {
+                            scope.launch { offset.animateTo(0f, tween(200)) }
+                            action.onClick()
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Txt(action.label, size = 12, weight = FontWeight.ExtraBold, color = action.onColor) }
+            }
+        }
+        Box(
+            Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }.background(background)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(0f, reveal)) }
+                    },
+                    onDragStopped = { velocity ->
+                        scope.launch {
+                            offset.animateTo(if (offset.value > reveal / 2 || velocity > 1500f) reveal else 0f, tween(220))
+                        }
+                    }
+                )
+        ) { content() }
+    }
 }
