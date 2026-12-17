@@ -2,7 +2,7 @@
 
 <img src="docs/banner.svg" alt="DL Manager" width="100%">
 
-# ⬇️ DL Manager
+# 🧲 DL Manager
 
 ### ⚡ A fast, multi-thread download manager for Android
 
@@ -11,7 +11,7 @@ Pause, resume, schedule and browse, all in one compact app with a **Dark** and a
 <br>
 
 [![Latest release](https://img.shields.io/github/v/release/tharindu899/DLManager-showcase?style=for-the-badge&logo=github&color=6E9BFF&labelColor=141823)](https://github.com/tharindu899/DLManager-showcase/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/tharindu899/DLManager-showcase/total?style=for-the-badge&logo=android&color=FF3CAC&labelColor=141823)](https://github.com/tharindu899/DLManager-showcase/releases)
+[![Downloads](https://img.shields.io/github/downloads/tharindu899/DLManager-showcase/total?style=for-the-badge&logo=android&color=4FD6A5&labelColor=141823)](https://github.com/tharindu899/DLManager-showcase/releases)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=141823)
 
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
@@ -21,6 +21,12 @@ Pause, resume, schedule and browse, all in one compact app with a **Dark** and a
 ![No ads](https://img.shields.io/badge/Ads-None-2BD98B?style=flat-square)
 ![No tracking](https://img.shields.io/badge/Tracking-None-2BD98B?style=flat-square)
 
+<br>
+
+| ⚡ Multi-thread | 🧲 Torrents | 🌐 Browser | 🎨 Themes |
+|:---:|:---:|:---:|:---:|
+| 4 to 32 connections per file | Magnet links and .torrent files | Finds media on any page | Dark, Day or system |
+
 ### [📥 Download the latest APK](https://github.com/tharindu899/DLManager-showcase/releases/latest)
 
 </div>
@@ -29,7 +35,7 @@ Pause, resume, schedule and browse, all in one compact app with a **Dark** and a
 
 ## 📑 Contents
 
-[✨ Features](#-features) · [🖼️ Screens](#️-screens) · [📲 Install](#-install) · [🚀 Quick start](#-quick-start) · [⚙️ Settings](#️-settings) · [❓ Help](#-help) · [🚧 Limitations](#-limitations)
+[✨ Features](#-features) · [🖼️ Screens](#️-screens) · [📲 Install](#-install) · [🚀 Quick start](#-quick-start) · [⚙️ Settings](#️-settings) · [❓ Help](#-help) · [🚧 Limitations](#-limitations) · [🧲 App icon](#-app-icon)
 
 ---
 
@@ -153,6 +159,16 @@ Android shows a progress notification while a download runs in the background.
 - 🤖 On Android 15+, background downloading is limited to 6 hours a day.
 
 > ⚖️ Only download content you have the right to save.
+
+---
+
+## 🧲 App icon
+
+<img src="docs/icon.png" alt="DL Manager app icon" width="96" align="left">
+
+A flat magnet pulling in file pieces, the same idea behind a multi-thread and torrent download. Blue and mint on a dark ground, matching the app. On Android 13+ it also works as a **themed icon**.
+
+<br clear="left">
 
 ---
 

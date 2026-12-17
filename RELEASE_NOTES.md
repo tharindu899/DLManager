@@ -12,7 +12,7 @@
 - 🔁 Smarter retries: 5s, 10s, 20s, 40s, then every minute.
 - 🔎 **Search and sort** on the home list (Newest, Name, Size, Progress).
 - 🔔 Notification lists each running download with its progress, and you get a notification when a download finishes or fails.
-- 🎨 **New app icon**: Neon layers, with themed icon support on Android 13+.
+- 🎨 **New app icon**: a flat magnet pulling in file pieces, with themed icon support on Android 13+.
 - 📁 **Save to**: choose any folder for finished downloads (**Settings → Storage**).
 - ⭐ **Bookmark button** in the browser's bottom bar.
 

@@ -1,92 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="DL Manager: a fast, multi-thread download manager for Android">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2B0A3D"/><stop offset=".55" stop-color="#120A24"/><stop offset="1" stop-color="#060814"/>
-    </linearGradient>
-    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#FF3CAC"/><stop offset=".5" stop-color="#B23CFF"/><stop offset="1" stop-color="#6E9BFF"/>
-    </linearGradient>
-    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#D9C8FF"/>
-    </linearGradient>
-    <radialGradient id="glowA" cx=".2" cy=".3" r=".6"><stop offset="0" stop-color="#FF3CAC" stop-opacity=".35"/><stop offset="1" stop-color="#FF3CAC" stop-opacity="0"/></radialGradient>
-    <radialGradient id="glowB" cx=".9" cy=".9" r=".6"><stop offset="0" stop-color="#6E9BFF" stop-opacity=".35"/><stop offset="1" stop-color="#6E9BFF" stop-opacity="0"/></radialGradient>
-    <clipPath id="bar"><rect x="330" y="236" width="520" height="10" rx="5"/></clipPath>
-    <filter id="soft"><feGaussianBlur stdDeviation="14"/></filter>
-    <clipPath id="card"><rect width="1200" height="320" rx="28"/></clipPath>
-  </defs>
-  <style>
-    .float { animation: float 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-    .pulse { animation: pulse 3s ease-in-out infinite; transform-origin: 170px 160px; }
-    .drop  { animation: drop 3.2s linear infinite; opacity: 0; }
-    .d2 { animation-delay: .8s } .d3 { animation-delay: 1.6s } .d4 { animation-delay: 2.4s }
-    .fill  { animation: fill 5s ease-in-out infinite; }
-    .shine { animation: shine 5s ease-in-out infinite; }
-    .blink { animation: blink 1.6s ease-in-out infinite; }
-    .chip  { animation: rise 1s ease-out both; }
-    .c2 { animation-delay: .15s } .c3 { animation-delay: .3s } .c4 { animation-delay: .45s }
-    .t1 { animation: rise .9s ease-out both; } .t2 { animation: rise .9s .2s ease-out both; }
-    text { font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
-    @keyframes float { 0%,100% { transform: translateY(-5px) } 50% { transform: translateY(6px) } }
-    @keyframes pulse { 0%,100% { opacity: .5; transform: scale(.95) } 50% { opacity: 1; transform: scale(1.08) } }
-    @keyframes drop  { 0% { transform: translateY(-40px); opacity: 0 } 15% { opacity: .9 } 85% { opacity: .9 } 100% { transform: translateY(60px); opacity: 0 } }
-    @keyframes fill  { 0% { transform: translateX(-520px) } 70%,100% { transform: translateX(0) } }
-    @keyframes shine { 0%,35% { transform: translateX(-120px) } 100% { transform: translateX(560px) } }
-    @keyframes blink { 0%,100% { opacity: .4 } 50% { opacity: 1 } }
-    @keyframes rise  { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: translateY(0) } }
-    @media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important } .drop { opacity: 0 !important } }
-  </style>
-
-  <g clip-path="url(#card)">
-    <rect width="1200" height="320" fill="url(#bg)"/>
-    <rect width="1200" height="320" fill="url(#glowA)"/>
-    <rect width="1200" height="320" fill="url(#glowB)"/>
-    <g stroke="#fff" stroke-opacity=".05">
-      <path d="M0 80H1200M0 160H1200M0 240H1200"/><path d="M200 0V320M400 0V320M600 0V320M800 0V320M1000 0V320"/>
-    </g>
-    <circle cx="170" cy="160" r="95" fill="#B23CFF" opacity=".35" filter="url(#soft)" class="pulse"/>
-
-    <!-- falling download marks -->
-    <g fill="none" stroke="url(#neon)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-      <path class="drop" d="M990 60v22M981 74l9 9 9-9"/>
-      <path class="drop d2" d="M1060 40v22M1051 54l9 9 9-9"/>
-      <path class="drop d3" d="M1120 80v22M1111 94l9 9 9-9"/>
-      <path class="drop d4" d="M940 40v22M931 54l9 9 9-9"/>
-    </g>
-
-    <!-- icon -->
-    <g class="float">
-      <g transform="translate(70 60) scale(1.85)">
-        <path d="M54 60 88 46 54 32 20 46Z" fill="#7A3CFF"/>
-        <path d="M54 52 88 38 54 24 20 38Z" fill="#B23CFF"/>
-        <path d="M54 44 88 30 54 16 20 30Z" fill="#FF3CAC"/>
-        <path d="M20 62 54 78 88 62" stroke="#FF3CAC" stroke-opacity=".8" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M20 74 54 90 88 74" stroke="#B23CFF" stroke-opacity=".6" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M54 24v24M45 40l9 9 9-9" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      </g>
-    </g>
-
-    <!-- title -->
-    <text class="t1" x="330" y="125" font-size="76" font-weight="800" fill="url(#title)" letter-spacing="-1.5">DL Manager</text>
-    <text class="t2" x="332" y="172" font-size="26" fill="#C9B6FF" fill-opacity=".9">Fast multi-thread downloads for Android</text>
-
-    <!-- chips -->
-    <g font-size="16" font-weight="600" fill="#fff">
-      <g class="chip"><rect x="332" y="190" width="104" height="30" rx="15" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".18"/><text x="384" y="210" text-anchor="middle">⚡ 32 threads</text></g>
-      <g class="chip c2"><rect x="446" y="190" width="104" height="30" rx="15" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".18"/><text x="498" y="210" text-anchor="middle">⏯️ Resume</text></g>
-      <g class="chip c3"><rect x="560" y="190" width="104" height="30" rx="15" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".18"/><text x="612" y="210" text-anchor="middle">🌐 Browser</text></g>
-      <g class="chip c4"><rect x="674" y="190" width="104" height="30" rx="15" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".18"/><text x="726" y="210" text-anchor="middle">🌗 Dark · Day</text></g>
-    </g>
-
-    <!-- progress line -->
-    <rect x="330" y="236" width="520" height="10" rx="5" fill="#fff" fill-opacity=".1"/>
-    <g clip-path="url(#bar)">
-      <rect class="fill" x="330" y="236" width="520" height="10" rx="5" fill="url(#neon)"/>
-      <rect class="shine" x="330" y="236" width="70" height="10" fill="#fff" fill-opacity=".45" transform="skewX(-20)"/>
-    </g>
-    <circle class="blink" cx="875" cy="241" r="5" fill="#2BD98B"/>
-    <text x="892" y="247" font-size="16" fill="#9EE9C7" font-weight="600">downloading…</text>
-
-    <rect x="1" y="1" width="1198" height="318" rx="27" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="2"/>
-  </g>
-</svg>
+<defs><clipPath id="card"><rect width="1200" height="320" rx="28"/></clipPath><clipPath id="ic"><rect width="108" height="108" rx="24"/></clipPath></defs>
+<g clip-path="url(#card)" font-family="Manrope, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<rect width="1200" height="320" fill="#0C0E14"/>
+<rect x="0.5" y="0.5" width="1199" height="319" rx="27.5" fill="none" stroke="#252B3B"/>
+<g transform="translate(64 56) scale(2.1)"><g clip-path="url(#ic)"><rect width="108" height="108" fill="#141823"/><g transform="translate(54 54) scale(.88) translate(-54 -54)"><path d="M33,60 V46 A21,21 0 0 1 75,46 V60" fill="none" stroke="#6E9BFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M33,60 V54" fill="none" stroke="#FF8589" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M75,60 V54" fill="none" stroke="#EDF0F7" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M31.5,74 h4.0 a2.5,2.5 0 0 1 2.5,2.5 v4.0 a2.5,2.5 0 0 1 -2.5,2.5 h-4.0 a2.5,2.5 0 0 1 -2.5,-2.5 v-4.0 a2.5,2.5 0 0 1 2.5,-2.5z" fill="#4FD6A5"/><path d="M52.0,80 h4.0 a2.5,2.5 0 0 1 2.5,2.5 v4.0 a2.5,2.5 0 0 1 -2.5,2.5 h-4.0 a2.5,2.5 0 0 1 -2.5,-2.5 v-4.0 a2.5,2.5 0 0 1 2.5,-2.5z" fill="#4FD6A5" opacity="0.6"/><path d="M72.5,74 h4.0 a2.5,2.5 0 0 1 2.5,2.5 v4.0 a2.5,2.5 0 0 1 -2.5,2.5 h-4.0 a2.5,2.5 0 0 1 -2.5,-2.5 v-4.0 a2.5,2.5 0 0 1 2.5,-2.5z" fill="#4FD6A5"/></g></g><rect x="0.5" y="0.5" width="107" height="107" rx="23.5" fill="none" stroke="#252B3B" stroke-width="0.6"/></g>
+<text x="340" y="130" font-size="64" font-weight="800" fill="#EDF0F7">DL Manager</text>
+<text x="340" y="176" font-size="24" fill="#98A1B5">A fast, multi-thread download manager for Android</text>
+<rect x="340" y="212" width="167" height="40" rx="20" fill="#141823" stroke="#252B3B"/><circle cx="360" cy="232" r="5" fill="#6E9BFF"/><text x="372" y="238" font-size="17" font-weight="600" fill="#EDF0F7">Multi-thread</text><rect x="519" y="212" width="125" height="40" rx="20" fill="#141823" stroke="#252B3B"/><circle cx="539" cy="232" r="5" fill="#4FD6A5"/><text x="551" y="238" font-size="17" font-weight="600" fill="#EDF0F7">Torrents</text><rect x="656" y="212" width="114" height="40" rx="20" fill="#141823" stroke="#252B3B"/><circle cx="676" cy="232" r="5" fill="#FFB95C"/><text x="688" y="238" font-size="17" font-weight="600" fill="#EDF0F7">Browser</text><rect x="782" y="212" width="146" height="40" rx="20" fill="#141823" stroke="#252B3B"/><circle cx="802" cy="232" r="5" fill="#B79BFF"/><text x="814" y="238" font-size="17" font-weight="600" fill="#EDF0F7">Dark + Day</text>
+<rect x="0" y="312" width="1200" height="8" fill="#141823"/><rect x="0" y="312" width="816" height="8" fill="#6E9BFF"/>
+</g></svg>
