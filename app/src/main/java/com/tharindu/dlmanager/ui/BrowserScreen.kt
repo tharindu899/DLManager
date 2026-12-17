@@ -15,6 +15,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -157,6 +163,8 @@ fun BrowserScreen(
     standalone: Boolean = false,
     /** Called with each page the browser is on, so the dock can reopen it later. */
     onPage: (String) -> Unit = {},
+    /** Called with false while the bars are folded away, so the dock can follow. */
+    onBars: (Boolean) -> Unit = {},
     onDownload: (url: String, headers: String) -> Unit
 ) {
     val focus = LocalFocusManager.current
@@ -180,6 +188,11 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    // The address bar and toolbar fold away while the page is scrolled down and return on scrolling up.
+    var barsShown by remember { mutableStateOf(true) }
+    val toggledAt = remember { LongArray(1) }
+    val barsOpen = barsShown || showStart || editing
+    LaunchedEffect(barsOpen) { onBars(barsOpen) }
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
     var install by remember { mutableStateOf<SiteApp?>(null) }
@@ -256,6 +269,7 @@ fun BrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            onBars(true)
             // A video left full screen would keep its black view and hidden bars.
             webView?.webChromeClient?.onHideCustomView()
             webView?.destroy()
@@ -269,10 +283,16 @@ fun BrowserScreen(
     ) {
         if (standalone) Box(Modifier.fillMaxWidth().statusBarsPadding())
         if (!standalone) {
+            // The status bar area stays painted when the bar folds away.
+            Box(Modifier.fillMaxWidth().background(C.bg).statusBarsPadding())
+            AnimatedVisibility(
+                visible = barsOpen,
+                enter = expandVertically(tween(240)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(240)) + fadeOut(tween(160))
+            ) {
             Row(
-                // The bar paints the status bar area too, so it is always visible.
-                Modifier.fillMaxWidth().background(C.bg).statusBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().background(C.bg)
+                    .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -343,6 +363,7 @@ fun BrowserScreen(
                     }
                 }
             }
+            }
         }
         // Keeps its space so the page does not jump when loading ends.
         Box(Modifier.fillMaxWidth().height(3.dp)) {
@@ -371,11 +392,24 @@ fun BrowserScreen(
                         settings.displayZoomControls = false
                         settings.mediaPlaybackRequiresUserGesture = false
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                            val dy = scrollY - oldScrollY
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (scrollY <= 8) {
+                                if (!barsShown) { barsShown = true; toggledAt[0] = now }
+                            } else if (now - toggledAt[0] > 450) {
+                                // Resizing the page moves it a little; only real swipes count.
+                                if (dy > 14 && barsShown) { barsShown = false; toggledAt[0] = now }
+                                else if (dy < -14 && !barsShown) { barsShown = true; toggledAt[0] = now }
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 pageUrl = url
                                 address = url
                                 onPage(url)
+                                barsShown = true
+                                toggledAt[0] = android.os.SystemClock.uptimeMillis()
                                 found.clear()
                                 streams = false
                             }
@@ -515,6 +549,12 @@ fun BrowserScreen(
                     }
                 )
             }
+            AnimatedVisibility(
+                visible = barsOpen,
+                enter = expandVertically(tween(240)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(240)) + fadeOut(tween(160))
+            ) {
+            Column {
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
             // The dock below this bar is the app's own; this one belongs to the page.
             Row(Modifier.fillMaxWidth().background(C.bg).padding(horizontal = 8.dp)) {
@@ -527,6 +567,8 @@ fun BrowserScreen(
                     "Bookmark", C.warn, Modifier.weight(1f),
                     { if (saved) removing = true else bookmarkPage() }
                 )
+            }
+            }
             }
         }
     }

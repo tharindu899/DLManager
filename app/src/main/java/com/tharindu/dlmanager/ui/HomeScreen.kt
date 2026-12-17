@@ -28,6 +28,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -133,6 +153,8 @@ fun HomeScreen(
     // The dock keeps the browser one tap away; the page it was on is remembered while other tabs are open.
     var tab by rememberSaveable { mutableStateOf(Tab.DOWNLOADS) }
     var browseUrl by rememberSaveable { mutableStateOf(HOME_PAGE) }
+    // The browser hides its bars while the page scrolls down; the dock follows.
+    var dockShown by remember { mutableStateOf(true) }
     var askPause by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Download?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -274,7 +296,7 @@ fun HomeScreen(
                 when (tab) {
                     Tab.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                            Header(searching) {
+                            Header(searching, query, { query = it }) {
                                 searching = !searching
                                 if (!searching) query = ""
                             }
@@ -291,11 +313,6 @@ fun HomeScreen(
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (searching) {
-                                        item(key = "search") {
-                                            Field("Search", query, { query = it }, Icons.Outlined.Search)
-                                        }
-                                    }
                                     item(key = "speed") { SpeedCard(speeds.values.sum(), totalHistory) }
                                     item(key = "counts") {
                                         fun count(test: (Download) -> Boolean) = items.count(test).toString()
@@ -373,7 +390,8 @@ fun HomeScreen(
                     Tab.BROWSER -> BrowserScreen(
                         onClose = { select(Tab.DOWNLOADS) },
                         startUrl = browseUrl,
-                        onPage = { browseUrl = it }
+                        onPage = { browseUrl = it },
+                        onBars = { dockShown = it }
                     ) { url, headers ->
                         addHeaders = headers
                         addUrl = url
@@ -391,7 +409,7 @@ fun HomeScreen(
                 }
             }
             // The keyboard covers the dock, and the browser needs the room.
-            if (!imeOpen) NavBar(tab, ::select)
+            if (!imeOpen) NavBar(tab, ::select, expanded = tab != Tab.BROWSER || dockShown)
         }
     }
 
@@ -458,13 +476,61 @@ private fun looksLikeFile(link: String) = isTorrentLink(link) || link.substringB
 
 
 @Composable
-private fun Header(searching: Boolean, onSearch: () -> Unit) {
+private fun Header(searching: Boolean, query: String, onQuery: (String) -> Unit, onSearch: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // 0 = title, 1 = search field. The field grows out of the button while the title fades away.
+    val progress by animateFloatAsState(
+        if (searching) 1f else 0f,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "search"
+    )
+    LaunchedEffect(searching) {
+        if (searching) {
+            delay(120)
+            runCatching { focus.requestFocus() }
+        } else focusManager.clearFocus()
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Txt("DL Manager", Modifier.weight(1f), size = 26, weight = FontWeight.ExtraBold)
+        Box(Modifier.weight(1f).height(50.dp), contentAlignment = Alignment.CenterEnd) {
+            Txt(
+                "DL Manager",
+                Modifier.align(Alignment.CenterStart).alpha((1f - progress * 2f).coerceIn(0f, 1f)),
+                size = 26, weight = FontWeight.ExtraBold
+            )
+            if (progress > 0f) {
+                Row(
+                    Modifier.fillMaxWidth(progress).height(50.dp).alpha(progress)
+                        .panel(C.surf, C.line, 18.dp).padding(start = 14.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = C.blue)
+                    Box(Modifier.weight(1f).padding(start = 10.dp)) {
+                        if (query.isEmpty()) Txt("Search downloads", color = C.sub, size = 14, weight = FontWeight.Medium, lines = 1)
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQuery,
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                            singleLine = true,
+                            textStyle = TextStyle(color = C.text, fontSize = 14.sp, fontFamily = Sans, fontWeight = FontWeight.Medium),
+                            cursorBrush = SolidColor(C.acc),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconBtn(
+                            Icons.Filled.Close, "Clear", { onQuery("") },
+                            tint = C.sub, color = Color.Transparent, border = Color.Transparent, size = 38.dp, iconSize = 18.dp
+                        )
+                    }
+                }
+            }
+        }
         IconBtn(
             if (searching) Icons.Filled.Close else Icons.Outlined.Search,
             if (searching) "Close search" else "Search",
@@ -611,18 +677,28 @@ private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit)
 
 /** The dock: one page each, every icon in its own colour, the open page on a soft pill. */
 @Composable
-fun NavBar(current: Tab, onSelect: (Tab) -> Unit) {
+fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true) {
     Column(Modifier.fillMaxWidth().background(C.bg)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(tween(240)) + fadeIn(tween(240)),
+            exit = shrinkVertically(tween(240)) + fadeOut(tween(160))
         ) {
-            NavItem(Icons.Filled.Download, "Downloads", C.blue, C.blueSoft, current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
-            NavItem(Icons.Outlined.Language, "Browser", C.cyan, C.cyanSoft, current == Tab.BROWSER, Modifier.weight(1f)) { onSelect(Tab.BROWSER) }
-            NavItem(Icons.Outlined.Schedule, "Schedule", C.orange, C.orangeSoft, current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
-            NavItem(Icons.Outlined.Tune, "Settings", C.vio, C.vioSoft, current == Tab.SETTINGS, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
+            Column {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NavItem(Icons.Filled.Download, "Downloads", C.blue, C.blueSoft, current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
+                    NavItem(Icons.Outlined.Language, "Browser", C.cyan, C.cyanSoft, current == Tab.BROWSER, Modifier.weight(1f)) { onSelect(Tab.BROWSER) }
+                    NavItem(Icons.Outlined.Schedule, "Schedule", C.orange, C.orangeSoft, current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
+                    NavItem(Icons.Outlined.Tune, "Settings", C.vio, C.vioSoft, current == Tab.SETTINGS, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
+                }
+            }
         }
+        // Keeps the system gesture area clear whether or not the dock is open.
+        Box(Modifier.fillMaxWidth().navigationBarsPadding())
     }
 }
 

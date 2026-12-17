@@ -483,7 +483,7 @@ fun StatTile(
     }
 }
 
-/** Small counter tile: colour icon on top, number, label. Tap to filter when [onClick] is set. */
+/** Compact counter: a coloured icon and the number on one line, the label under it. Tap to filter when [onClick] is set. */
 @Composable
 fun CountTile(
     icon: ImageVector,
@@ -495,20 +495,20 @@ fun CountTile(
     selected: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
-        modifier.clip(shape).background(C.surf).border(1.dp, if (selected) tint else C.line, shape)
+        modifier.clip(shape).background(if (selected) soft else C.surf)
+            .border(1.dp, if (selected) tint else C.line, shape)
             .let { if (onClick != null) it.selectable(selected = selected, role = Role.Tab, onClick = onClick) else it }
-            .padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 4.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Box(Modifier.size(28.dp).panel(soft, radius = 9.dp), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(icon, null, Modifier.size(15.dp), tint = tint)
+            Txt(count, size = 16, weight = FontWeight.Bold, mono = true)
         }
-        Column {
-            Txt(count, size = 17, weight = FontWeight.Bold, mono = true)
-            Txt(label, size = 11, weight = FontWeight.Medium, color = C.sub)
-        }
+        Txt(label, size = 10, weight = FontWeight.SemiBold, color = if (selected) tint else C.sub, align = TextAlign.Center)
     }
 }
 
