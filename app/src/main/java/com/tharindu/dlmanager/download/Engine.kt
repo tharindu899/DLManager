@@ -12,6 +12,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A byte range of the file. end is inclusive, -1 when the size is unknown. */
 class Segment(val start: Long, val end: Long, done: Long = 0) {
@@ -81,6 +82,19 @@ object Engine {
     private const val AGENT = "Mozilla/5.0 (Linux; Android) DLManager"
     private const val RETRIES = 3
 
+    /**
+     * Gives the browser's cookies for a link. Only used for downloads that started in the browser,
+     * and only for hosts of the same site: Google Drive moves a download between google.com and
+     * googleusercontent.com, and the file is only served with the signed-in cookies.
+     */
+    @Volatile var cookieSource: ((String) -> String?)? = null
+
+    private fun family(host: String): String {
+        val h = host.lowercase()
+        if (h.endsWith("google.com") || h.endsWith("googleusercontent.com") || h.endsWith("googleapis.com")) return "google"
+        return h.split('.').takeLast(2).joinToString(".")
+    }
+
     private fun open(
         url: String,
         headers: Map<String, String>,
@@ -102,6 +116,11 @@ object Engine {
             val trusted = target.host == origin.host && (origin.protocol != "https" || target.protocol == "https")
             headers.forEach { (name, value) ->
                 if (trusted || !name.equals("Cookie", ignoreCase = true)) conn.setRequestProperty(name, value)
+            }
+            // A redirect to another host of the same site needs that host's cookies, not the first one's.
+            val fromBrowser = headers.keys.any { it.equals("Cookie", ignoreCase = true) }
+            if (fromBrowser && !trusted && target.protocol == "https" && family(target.host) == family(origin.host)) {
+                cookieSource?.invoke(current)?.takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Cookie", it) }
             }
             if (range != null) conn.setRequestProperty("Range", range)
             if (ifRange != null) conn.setRequestProperty("If-Range", ifRange)
@@ -143,9 +162,50 @@ object Engine {
         return headers + mapOf("Origin" to origin, "Referer" to "$origin/")
     }
 
-    fun probe(link: String, pageHeaders: Map<String, String> = emptyMap()): Probe {
+    private val resolved = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * The link to really fetch. Drive links are turned into direct ones, and when Drive answers with
+     * its "can't scan for viruses" page the link behind its Download anyway button is used.
+     */
+    private fun resolve(link: String, headers: Map<String, String>): String {
         val url = unwrap(link)
+        if (!GoogleDrive.isDrive(url)) return url
+        if (GoogleDrive.isFolder(url)) throw FatalDownloadException("A Drive folder cannot be downloaded. Open a file inside it.")
+        var current = GoogleDrive.directFor(url) ?: return url
+        resolved[current]?.let { (done, at) -> if (System.currentTimeMillis() - at < 5 * 60_000) return done }
+        val start = current
+        repeat(3) {
+            val conn = open(current, headers, null)
+            try {
+                val type = conn.contentType?.substringBefore(';')?.trim()?.lowercase()
+                if (conn.responseCode == 200 && type == "text/html") {
+                    val html = conn.inputStream.bufferedReader().use { r ->
+                        val buf = CharArray(8192)
+                        val out = StringBuilder()
+                        while (out.length < 400_000) {
+                            val n = r.read(buf)
+                            if (n < 0) break
+                            out.append(buf, 0, n)
+                        }
+                        out.toString()
+                    }
+                    current = GoogleDrive.confirmLink(html)
+                        ?: throw FatalDownloadException(GoogleDrive.reason(html))
+                } else {
+                    resolved[start] = current to System.currentTimeMillis()
+                    return current
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw FatalDownloadException("Google Drive kept asking for confirmation")
+    }
+
+    fun probe(link: String, pageHeaders: Map<String, String> = emptyMap()): Probe {
         val headers = withOrigin(link, pageHeaders)
+        val url = resolve(link, headers)
         var conn = open(url, headers, "bytes=0-0")
         if (conn.responseCode == 416) {
             conn.disconnect()
@@ -204,8 +264,8 @@ object Engine {
         etag: String?,
         pageHeaders: Map<String, String> = emptyMap()
     ) {
-        val url = unwrap(link)
         val headers = withOrigin(link, pageHeaders)
+        val url = withContext(Dispatchers.IO) { resolve(link, headers) }
         coroutineScope {
             segments.forEach { seg ->
                 if (seg.length >= 0 && seg.done >= seg.length) return@forEach
