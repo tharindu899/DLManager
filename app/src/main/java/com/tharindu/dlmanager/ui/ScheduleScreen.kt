@@ -8,16 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,43 +53,55 @@ fun ScheduleScreen(
     var start by remember { mutableStateOf(prefs.startHour) }
     var end by remember { mutableStateOf(prefs.endHour) }
     var hours by remember { mutableStateOf(false) }
+    // Tapping a tile shows only that kind of download; tapping it again shows all.
+    var only by remember { mutableStateOf<Status?>(null) }
     BackHandler(onBack = onClose)
     val waiting = items.filter { it.scheduled && it.status != Status.DONE }
+    val shown = waiting.filter { only == null || it.status == only }
     // Read after the hours changed, so the tag follows the new window.
     val openNow = start >= 0 && end >= 0 && Scheduler.inWindow(prefs)
+    val perDay = (end - start + 24) % 24
 
-    Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
-        Txt("Schedule", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 10.dp), size = 30, weight = FontWeight.ExtraBold)
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        HeroHeader("Schedule") {
+            Column(Modifier.fillMaxWidth().clickable { hours = true }) {
+                Txt("ACTIVE HOURS", size = 11, weight = FontWeight.ExtraBold, color = C.onHero.copy(alpha = 0.8f))
+                Txt(
+                    "${hourLabel(start)} – ${hourLabel(end)}", Modifier.padding(top = 2.dp),
+                    size = 32, weight = FontWeight.Bold, color = C.onHero, mono = true
+                )
+                HourBar(start, end, Modifier.fillMaxWidth().padding(top = 12.dp).height(34.dp))
+            }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroChip(if (openNow) "● Open now" else "Waiting")
+                HeroChip("$perDay h a day")
+                HeroChip("${waiting.size} waiting")
+            }
+        }
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item(key = "hours") {
-                Column(
-                    Modifier.fillMaxWidth().card(22.dp).clickable { hours = true }
-                        .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) {
-                            Caption("Active hours")
-                            Txt(
-                                "${hourLabel(start)} – ${hourLabel(end)}", Modifier.padding(top = 4.dp),
-                                size = 26, weight = FontWeight.Bold, mono = true
-                            )
-                        }
-                        Box(Modifier.size(48.dp).panel(C.orangeSoft, radius = 16.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Schedule, null, Modifier.size(24.dp), tint = C.orange)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (openNow) Tag("● OPEN NOW", C.ok, C.okSoft) else Tag("WAITING", C.orange, C.orangeSoft)
-                        Txt("Tap to change", size = 11, color = C.sub, weight = FontWeight.Medium)
-                    }
+            item(key = "tiles") {
+                fun count(vararg s: Status) = waiting.count { it.status in s }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatTile(
+                        Icons.Outlined.Schedule, C.orange, C.orangeSoft, "${count(Status.QUEUED, Status.PAUSED)}", "Waiting",
+                        Modifier.weight(1f), only == Status.QUEUED
+                    ) { only = if (only == Status.QUEUED) null else Status.QUEUED }
+                    StatTile(
+                        Icons.Filled.PlayArrow, C.blue, C.blueSoft, "${count(Status.ACTIVE)}", "Running",
+                        Modifier.weight(1f), only == Status.ACTIVE
+                    ) { only = if (only == Status.ACTIVE) null else Status.ACTIVE }
+                    StatTile(
+                        Icons.Outlined.ErrorOutline, C.bad, C.badSoft, "${count(Status.FAILED)}", "Failed",
+                        Modifier.weight(1f), only == Status.FAILED
+                    ) { only = if (only == Status.FAILED) null else Status.FAILED }
                 }
             }
             item(key = "caption") {
-                Caption("Scheduled downloads", Modifier.padding(start = 4.dp, top = 6.dp))
+                SectionHeader("Scheduled", shown.size, action = "Change hours", onAction = { hours = true })
             }
             if (waiting.isEmpty()) {
                 item(key = "none") {
@@ -96,7 +111,7 @@ fun ScheduleScreen(
                     )
                 }
             }
-            items(waiting, key = { it.id }) { item ->
+            items(shown, key = { it.id }) { item ->
                 DownloadRow(
                     item = item,
                     speed = speeds[item.id] ?: 0,
@@ -115,5 +130,20 @@ fun ScheduleScreen(
             onEnd = { end = it; prefs.endHour = it },
             onDismiss = { hours = false }
         )
+    }
+}
+
+/** The 24 hours of a day as small bars; the ones inside the active window stand tall. */
+@Composable
+private fun HourBar(start: Int, end: Int, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+        for (hour in 0..23) {
+            val on = if (start < end) hour in start until end else hour >= start || hour < end
+            Box(
+                Modifier.weight(1f).fillMaxHeight(if (on) 1f else 0.35f)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (on) C.onHero else C.onHero.copy(alpha = 0.25f))
+            )
+        }
     }
 }

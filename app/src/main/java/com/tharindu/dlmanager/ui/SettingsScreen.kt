@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -132,27 +133,37 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
         }
     }
 
-    // Embedded under the dock, which already covers the navigation bar inset.
-    val insets = if (embedded) Modifier.statusBarsPadding() else Modifier.systemBarsPadding()
+    // Embedded under the dock, which already covers the navigation bar inset. The header draws under the status bar itself.
+    val insets = if (embedded) Modifier else Modifier.navigationBarsPadding()
     Column(Modifier.fillMaxSize().background(C.bg).then(insets)) {
-        Txt("Settings", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 10.dp), size = 30, weight = FontWeight.ExtraBold)
+        HeroHeader("Settings") {
+            Txt("SAVING TO", size = 11, weight = FontWeight.ExtraBold, color = C.onHero.copy(alpha = 0.8f))
+            Txt(folder, Modifier.padding(top = 2.dp), size = 34, weight = FontWeight.ExtraBold, color = C.onHero)
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroChip("$maxActive at once")
+                HeroChip("$threads threads")
+                HeroChip(if (limit == 0) "No limit" else speedLabel(limit))
+            }
+        }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Group("Appearance") { ThemePicker(prefs) }
-            Group("Network") {
-                Switch(Icons.Outlined.Wifi, C.ok, C.okSoft, "Wi-Fi only", "Wait when on mobile data", wifiOnly) { wifiOnly = it; prefs.wifiOnly = it }
-                Choice(
-                    Icons.Outlined.FlashOn, C.warn, C.warnSoft, "Speed limit", "Shared by all downloads",
-                    limit, listOf(0, 256, 512, 1024, 2048, 5120, 10240), 2, ::speedLabel
-                ) {
-                    limit = it; prefs.speedLimitKb = it
-                    RateLimiter.bytesPerSecond = it * 1024L
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(Icons.Outlined.Wifi, C.blue, C.blueSoft, if (wifiOnly) "On" else "Off", "Wi-Fi", Modifier.weight(1f), wifiOnly) {
+                    wifiOnly = !wifiOnly; prefs.wifiOnly = wifiOnly
                 }
-                Switch(Icons.Outlined.BatteryChargingFull, C.warn, C.warnSoft, "Charging only", "Wait until the phone is charging", chargingOnly) { chargingOnly = it; prefs.chargingOnly = it }
-                Switch(Icons.Outlined.Replay, C.cyan, C.cyanSoft, "Auto resume", "Retry after network errors", autoResume) { autoResume = it; prefs.autoResume = it }
+                StatTile(Icons.Outlined.BatteryChargingFull, C.ok, C.okSoft, if (chargingOnly) "On" else "Off", "Charging", Modifier.weight(1f), chargingOnly) {
+                    chargingOnly = !chargingOnly; prefs.chargingOnly = chargingOnly
+                }
+                StatTile(Icons.Outlined.Replay, C.vio, C.vioSoft, if (autoResume) "On" else "Off", "Resume", Modifier.weight(1f), autoResume) {
+                    autoResume = !autoResume; prefs.autoResume = autoResume
+                }
+                StatTile(Icons.Outlined.ContentPaste, C.orange, C.orangeSoft, if (catchLinks) "On" else "Off", "Links", Modifier.weight(1f), catchLinks) {
+                    catchLinks = !catchLinks; prefs.catchLinks = catchLinks
+                }
             }
+            Group("Appearance") { ThemePicker(prefs) }
             Group("Downloads") {
                 Choice(
                     Icons.Outlined.Download, C.blue, C.blueSoft, "Downloads at once", "Others wait in the queue",
@@ -162,6 +173,13 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     Icons.Outlined.Layers, C.vio, C.vioSoft, "Default threads", "Connections per file",
                     threads, listOf(4, 8, 16, 32), 2, { "$it" }
                 ) { threads = it; prefs.threads = it }
+                Choice(
+                    Icons.Outlined.FlashOn, C.warn, C.warnSoft, "Speed limit", "Shared by all downloads",
+                    limit, listOf(0, 256, 512, 1024, 2048, 5120, 10240), 2, ::speedLabel
+                ) {
+                    limit = it; prefs.speedLimitKb = it
+                    RateLimiter.bytesPerSecond = it * 1024L
+                }
                 TileRow(
                     Icons.Outlined.Schedule, C.orange, C.orangeSoft, "Active hours",
                     Modifier.clickable { hours = true }, note = "When scheduled downloads run"
@@ -174,7 +192,6 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     Icons.Outlined.Category, C.pink, C.pinkSoft, "Sort into folders",
                     "Video, Music, Documents… (Download folder only)", autoFolders
                 ) { autoFolders = it; prefs.autoFolders = it }
-                Switch(Icons.Outlined.ContentPaste, C.blue, C.blueSoft, "Catch copied links", "Offer to download on open", catchLinks) { catchLinks = it; prefs.catchLinks = it }
                 TileRow(
                     Icons.Outlined.DeleteSweep, C.bad, C.badSoft, "Clear finished",
                     Modifier.clickable { clearing = true }, note = "Removes them from the list, files stay"
@@ -378,7 +395,7 @@ private fun HourWheel(value: Int, blocked: Int, onPick: (Int) -> Unit, modifier:
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Caption(title, Modifier.padding(start = 6.dp))
+        SectionHeader(title, null, null)
         Column(Modifier.fillMaxWidth().card(22.dp).padding(horizontal = 12.dp, vertical = 4.dp), content = content)
     }
 }

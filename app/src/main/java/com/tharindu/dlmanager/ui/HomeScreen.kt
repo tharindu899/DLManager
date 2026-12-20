@@ -63,6 +63,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -346,7 +347,7 @@ fun HomeScreen(
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val onGradient = tab == Tab.DOWNLOADS || detail != null
+        val onGradient = tab == Tab.DOWNLOADS || tab == Tab.SCHEDULE || tab == Tab.SETTINGS || detail != null
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !C.dark && !onGradient
     }
 
@@ -733,7 +734,7 @@ private fun HeroSpeed(total: Long, history: List<Long>, active: Int, left: Long)
 }
 
 @Composable
-private fun HeroChip(text: String) {
+internal fun HeroChip(text: String) {
     Box(
         Modifier.clip(RoundedCornerShape(12.dp)).background(C.onHero.copy(alpha = 0.2f))
             .padding(horizontal = 11.dp, vertical = 5.dp)
@@ -904,9 +905,9 @@ private fun hostOf(item: Download): String {
 
 /** A heading with a count bubble; "Pause all" or "Clear" on the right. */
 @Composable
-private fun SectionHeader(
+internal fun SectionHeader(
     title: String,
-    count: Int,
+    count: Int?,
     action: String?,
     onToggle: (() -> Unit)? = null,
     onAction: () -> Unit = {}
@@ -918,8 +919,10 @@ private fun SectionHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Txt(title, size = 16, weight = FontWeight.ExtraBold)
-            Box(Modifier.clip(RoundedCornerShape(9.dp)).background(C.accSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Txt("$count", size = 11, weight = FontWeight.ExtraBold, color = C.acc)
+            if (count != null) {
+                Box(Modifier.clip(RoundedCornerShape(9.dp)).background(C.accSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                    Txt("$count", size = 11, weight = FontWeight.ExtraBold, color = C.acc)
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -934,11 +937,11 @@ private fun SectionHeader(
 
 /** One of the four file-type tiles under the header: icon, count, name. Tap to show only that type. */
 @Composable
-private fun CategoryTile(
+internal fun StatTile(
     icon: ImageVector,
     tint: Color,
     soft: Color,
-    count: Int,
+    value: String,
     label: String,
     modifier: Modifier,
     selected: Boolean,
@@ -952,10 +955,16 @@ private fun CategoryTile(
             .semantics { this.selected = selected }
     ) {
         Icon(icon, null, Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 9.dp).size(20.dp), tint = tint)
-        Txt("$count", Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 9.dp), size = 13, weight = FontWeight.ExtraBold)
+        Txt(value, Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 9.dp), size = 13, weight = FontWeight.ExtraBold)
         Txt(label, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 9.dp), size = 12, weight = FontWeight.ExtraBold)
     }
 }
+
+@Composable
+private fun CategoryTile(
+    icon: ImageVector, tint: Color, soft: Color, count: Int, label: String,
+    modifier: Modifier, selected: Boolean, onClick: () -> Unit
+) = StatTile(icon, tint, soft, "$count", label, modifier, selected, onClick)
 
 @Composable
 private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit) {
@@ -1208,5 +1217,22 @@ private fun DoneGroup(
                 size = 12, weight = FontWeight.ExtraBold, color = C.acc, align = TextAlign.Center
             )
         }
+    }
+}
+
+/** The gradient top of a dock page: its title, then whatever [content] adds beneath it. */
+@Composable
+internal fun HeroHeader(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(C.heroBrush)
+            .statusBarsPadding()
+    ) {
+        Box(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp).height(50.dp),
+            contentAlignment = Alignment.CenterStart
+        ) { Txt(title, size = 26, weight = FontWeight.ExtraBold, color = C.onHero) }
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp), content = content)
     }
 }
