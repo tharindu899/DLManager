@@ -1,5 +1,9 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import kotlin.math.roundToInt
@@ -200,18 +204,26 @@ fun Tag(text: String, color: Color = C.acc, soft: Color = C.accSoft) {
 
 /** One small bar for each thread; [parts] are between 0 and 1. */
 @Composable
-fun SegBar(parts: List<Float>, color: Color, height: Dp = 4.dp, modifier: Modifier = Modifier) {
+fun SegBar(parts: List<Float>, color: Color, height: Dp = 4.dp, modifier: Modifier = Modifier, end: Color? = null) {
     val track = C.track
     Canvas(modifier.fillMaxWidth().height(height)) {
         val count = parts.size.coerceAtLeast(1)
         val gap = if (count > 1) 2.dp.toPx() else 0f
         val width = (size.width - gap * (count - 1)) / count
-        val corner = CornerRadius(2.dp.toPx())
+        val corner = CornerRadius(size.height / 2f)
         parts.forEachIndexed { i, part ->
             val left = i * (width + gap)
             drawRoundRect(track, Offset(left, 0f), Size(width, size.height), corner)
             val filled = width * part.coerceIn(0f, 1f)
-            if (filled > 0f) drawRoundRect(color, Offset(left, 0f), Size(filled, size.height), corner)
+            if (filled > 0f) {
+                // With an end colour the bar fades from one to the other along its full length.
+                if (end != null) {
+                    drawRoundRect(
+                        Brush.horizontalGradient(listOf(color, end), startX = left, endX = left + width),
+                        Offset(left, 0f), Size(filled, size.height), corner
+                    )
+                } else drawRoundRect(color, Offset(left, 0f), Size(filled, size.height), corner)
+            }
         }
     }
 }
@@ -365,13 +377,45 @@ class FileKind(val icon: ImageVector, val tint: Color, val soft: Color, val labe
 fun fileKind(name: String): FileKind {
     val mime = Storage.mime(name)
     val ext = name.substringAfterLast('.', "").lowercase()
+    val archive = ext in setOf("zip", "rar", "7z", "tar", "gz", "xz", "bz2", "iso")
     return when {
-        mime.startsWith("video/") -> FileKind(Icons.Outlined.SmartDisplay, C.vio, C.vioSoft, "Video")
+        mime.startsWith("video/") -> FileKind(Icons.Outlined.SmartDisplay, C.blue, C.blueSoft, "Video")
         mime.startsWith("audio/") -> FileKind(Icons.Outlined.MusicNote, C.pink, C.pinkSoft, "Audio")
         mime.startsWith("image/") -> FileKind(Icons.Outlined.Image, C.cyan, C.cyanSoft, "Image")
         ext == "apk" -> FileKind(Icons.Outlined.ViewInAr, C.ok, C.okSoft, "Android app")
-        mime.startsWith("text/") || ext == "pdf" || ext == "epub" -> FileKind(Icons.Outlined.Description, C.blue, C.blueSoft, "Document")
-        else -> FileKind(Icons.Outlined.ViewInAr, C.ok, C.okSoft, "File")
+        ext == "pdf" -> FileKind(Icons.Outlined.Description, C.bad, C.badSoft, "Document")
+        mime.startsWith("text/") || ext == "epub" -> FileKind(Icons.Outlined.Description, C.orange, C.orangeSoft, "Document")
+        archive -> FileKind(Icons.Outlined.FolderZip, C.orange, C.orangeSoft, "Archive")
+        else -> FileKind(Icons.Outlined.ViewInAr, C.vio, C.vioSoft, "File")
+    }
+}
+
+/** A file on a gradient of its own colour: the extension in white letters, or the icon when there is none. */
+@Composable
+fun GradTile(icon: ImageVector, tint: Color, size: Dp = 46.dp, label: String? = null) {
+    val end = lerp(tint, Color.White, 0.32f)
+    // Light colours in the dark themes need dark letters; the deeper light-theme colours take white ones.
+    val on = if (C.dark) Color(0xFF14102B) else Color.White
+    val radius = if (size >= 60.dp) 20.dp else if (size >= 46.dp) 16.dp else 13.dp
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(radius))
+            .background(Brush.linearGradient(listOf(tint, end))),
+        contentAlignment = Alignment.Center
+    ) {
+        if (label != null) Txt(label, size = if (size >= 46.dp) 11 else 10, weight = FontWeight.ExtraBold, color = on, lines = 1)
+        else Icon(icon, null, Modifier.size(size / 2), tint = on)
+    }
+}
+
+/** A white card with a soft coloured shadow; the dark themes get a thin line instead. */
+fun Modifier.softCard(radius: Dp = 24.dp, border: Color? = null): Modifier {
+    val shape = RoundedCornerShape(radius)
+    val glow = C.acc.copy(alpha = 0.18f)
+    val base = this.shadow(6.dp, shape, ambientColor = glow, spotColor = glow).background(C.surf, shape)
+    return when {
+        border != null -> base.border(1.dp, border, shape)
+        C.dark -> base.border(1.dp, C.line, shape)
+        else -> base
     }
 }
 
@@ -492,35 +536,6 @@ fun StatTile(
             }
         }
         Txt(value, Modifier.padding(top = 6.dp), size = valueSize, weight = FontWeight.Bold, mono = true)
-    }
-}
-
-/** Compact counter: a coloured icon and the number on one line, the label under it. Tap to filter when [onClick] is set. */
-@Composable
-fun CountTile(
-    icon: ImageVector,
-    tint: Color,
-    soft: Color,
-    count: String,
-    label: String,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    onClick: (() -> Unit)? = null
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier.clip(shape).background(if (selected) soft else C.surf)
-            .border(1.dp, if (selected) tint else C.line, shape)
-            .let { if (onClick != null) it.selectable(selected = selected, role = Role.Tab, onClick = onClick) else it }
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, null, Modifier.size(15.dp), tint = tint)
-            Txt(count, size = 16, weight = FontWeight.Bold, mono = true)
-        }
-        Txt(label, size = 10, weight = FontWeight.SemiBold, color = if (selected) tint else C.sub, align = TextAlign.Center)
     }
 }
 

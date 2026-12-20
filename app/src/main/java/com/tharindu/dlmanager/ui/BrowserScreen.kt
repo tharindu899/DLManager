@@ -1028,7 +1028,7 @@ private fun TabsBtn(count: Int, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Txt(label, weight = FontWeight.Bold) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = C.text) },

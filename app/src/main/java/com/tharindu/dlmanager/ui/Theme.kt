@@ -1,5 +1,6 @@
 package com.tharindu.dlmanager.ui
 
+import androidx.compose.ui.graphics.Brush
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.tharindu.dlmanager.R
 
-/** Every colour the screens use: Dark, Day and Midnight share this shape. */
+/** Every colour the screens use: Dark, Day, Midnight and Candy share this shape. */
 class Palette(
     val name: String, val dark: Boolean,
     val bg: Color, val surf: Color, val surf2: Color, val line: Color,
@@ -39,7 +40,9 @@ class Palette(
     val vio: Color, val vioSoft: Color,
     val cyan: Color, val cyanSoft: Color,
     val pink: Color, val pinkSoft: Color,
-    val track: Color, val scrim: Color
+    val track: Color, val scrim: Color,
+    /** The three colours of the gradient behind the Downloads header, and the text drawn on it. */
+    val heroA: Color, val heroB: Color, val heroC: Color, val onHero: Color
 )
 
 /** Charcoal and amber. */
@@ -56,7 +59,8 @@ private val DarkPalette = Palette(
     vio = Color(0xFFB79BFF), vioSoft = Color(0xFF2A2345),
     cyan = Color(0xFF4FD0E8), cyanSoft = Color(0xFF15303A),
     pink = Color(0xFFFF86C8), pinkSoft = Color(0xFF3A1F32),
-    track = Color(0xFF2A2A30), scrim = Color(0xA8000000)
+    track = Color(0xFF2A2A30), scrim = Color(0xA8000000),
+    heroA = Color(0xFF2B2140), heroB = Color(0xFF4A2A52), heroC = Color(0xFF5A3128), onHero = Color(0xFFF3F3F6)
 )
 
 /** Warm paper, white tiles, deeper icon colours. */
@@ -73,7 +77,8 @@ private val DayPalette = Palette(
     vio = Color(0xFF6B45C9), vioSoft = Color(0xFFEAE3FA),
     cyan = Color(0xFF0B7A94), cyanSoft = Color(0xFFD8EEF2),
     pink = Color(0xFFB5307E), pinkSoft = Color(0xFFF7E0EC),
-    track = Color(0xFFE8E3DA), scrim = Color(0x6B1B1A17)
+    track = Color(0xFFE8E3DA), scrim = Color(0x6B1B1A17),
+    heroA = Color(0xFFD9822B), heroB = Color(0xFFE0654A), heroC = Color(0xFFC9407F), onHero = Color(0xFFFFFFFF)
 )
 
 /** Deep navy with the app's own blue as the main accent. */
@@ -90,18 +95,40 @@ private val MidnightPalette = Palette(
     vio = Color(0xFFB79BFF), vioSoft = Color(0xFF251F47),
     cyan = Color(0xFF4FD0E8), cyanSoft = Color(0xFF0F2D3C),
     pink = Color(0xFFFF86C8), pinkSoft = Color(0xFF35193A),
-    track = Color(0xFF1A2340), scrim = Color(0xB0020409)
+    track = Color(0xFF1A2340), scrim = Color(0xB0020409),
+    heroA = Color(0xFF1B3A8A), heroB = Color(0xFF2B2F8F), heroC = Color(0xFF14234F), onHero = Color(0xFFEEF2FF)
+)
+
+/** Light and colourful: violet to coral gradient header, white cards on a lavender page. */
+private val CandyPalette = Palette(
+    name = "candy", dark = false,
+    bg = Color(0xFFF4F1FF), surf = Color(0xFFFFFFFF), surf2 = Color(0xFFF0ECFF), line = Color(0xFFEAE5FF),
+    text = Color(0xFF1D1740), sub = Color(0xFF5D5885),
+    acc = Color(0xFF5B36F2), onAcc = Color(0xFFFFFFFF), accSoft = Color(0xFFE6DEFD),
+    blue = Color(0xFF3D6BFF), blueSoft = Color(0xFFE4EDFF),
+    ok = Color(0xFF0E9F5A), okSoft = Color(0xFFDFF6EA),
+    warn = Color(0xFFC25E00), warnSoft = Color(0xFFFFEFD6),
+    orange = Color(0xFFD8620B), orangeSoft = Color(0xFFFFEBD9),
+    bad = Color(0xFFD92D4D), badSoft = Color(0xFFFFE4EA),
+    vio = Color(0xFF7A3DEB), vioSoft = Color(0xFFEEE5FF),
+    cyan = Color(0xFF0A8FB5), cyanSoft = Color(0xFFDDF4FA),
+    pink = Color(0xFFE63E92), pinkSoft = Color(0xFFFFE4F1),
+    track = Color(0xFFECE8FF), scrim = Color(0x6B1D1740),
+    heroA = Color(0xFF5B36F2), heroB = Color(0xFFB13CF0), heroC = Color(0xFFFF6A5C), onHero = Color(0xFFFFFFFF)
 )
 
 /** Theme choice shared by every screen. */
 object AppTheme {
-    /** "dark", "day" or "midnight"; an older "system" choice follows the phone. Saved in Prefs. */
+    /** "dark", "day", "midnight" or "candy"; an older "system" choice follows the phone. Saved in Prefs. */
     var mode by mutableStateOf("dark")
     var colors by mutableStateOf(DarkPalette)
 }
 
 /** The colours in use now. */
 val C: Palette get() = AppTheme.colors
+
+/** The gradient behind the Downloads header. */
+val Palette.heroBrush: Brush get() = Brush.linearGradient(listOf(heroA, heroB, heroC))
 
 /** Text. */
 val Sans = FontFamily(
@@ -138,6 +165,7 @@ fun DLTheme(content: @Composable () -> Unit) {
         "dark" -> DarkPalette
         "day" -> DayPalette
         "midnight" -> MidnightPalette
+        "candy" -> CandyPalette
         else -> if (system) DarkPalette else DayPalette
     }
     val dark = colors.dark

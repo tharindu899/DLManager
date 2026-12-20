@@ -222,28 +222,30 @@ fun SettingsScreen(onClose: () -> Unit, embedded: Boolean = false) {
     if (showUpdate) UpdateDialog { showUpdate = false }
 }
 
-/** Dark, Day and Midnight as small previews; the open one has a coloured frame. */
+/** Dark, Day, Midnight and Candy as small previews; the open one has a coloured frame. */
 @Composable
 private fun ThemePicker(prefs: Prefs) {
     val options = listOf(
         Triple("dark", "Dark", Color(0xFF0E0E10)),
         Triple("day", "Day", Color(0xFFF5F2EC)),
-        Triple("midnight", "Midnight", Color(0xFF060A16))
+        Triple("midnight", "Midnight", Color(0xFF060A16)),
+        Triple("candy", "Candy", Color(0xFFF4F1FF))
     )
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         options.forEach { (key, label, bg) ->
             val on = C.name == key
             val frame = when (key) {
                 "midnight" -> Color(0xFF6B9BFF)
+                "candy" -> Color(0xFF5B36F2)
                 "day" -> Color(0xFFF2A13A)
                 else -> Color(0xFFFFB75A)
             }
             val bar = when (key) {
-                "day" -> Color.White
+                "day", "candy" -> Color.White
                 "midnight" -> Color(0xFF151E37)
                 else -> Color(0xFF1F1F23)
             }
-            val first = if (key == "midnight") Color(0xFF6B9BFF) else Color(0xFFFFA64D)
+            val first = when (key) { "midnight" -> Color(0xFF6B9BFF); "candy" -> Color(0xFF5B36F2); else -> Color(0xFFFFA64D) }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
                     .selectable(selected = on, role = Role.RadioButton) { prefs.theme = key; AppTheme.mode = key },
