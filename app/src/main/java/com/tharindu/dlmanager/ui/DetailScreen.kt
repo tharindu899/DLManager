@@ -54,6 +54,18 @@ import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatTime
 import com.tharindu.dlmanager.download.formatWhen
 import java.util.Locale
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Copies [text]; Android 13+ shows its own confirmation. */
 fun copyLink(context: Context, text: String) {
@@ -99,24 +111,18 @@ fun DetailScreen(
     BackHandler(onBack = onBack)
     val done = item.status == Status.DONE
 
-    Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
-        CenterBar("Details", onBack) {
-            IconBtn(Icons.Outlined.ContentCopy, "Copy link", { copyLink(context, item.url) })
-            IconBtn(
-                Icons.Outlined.Delete, "Delete", onDelete,
-                tint = C.bad, color = C.badSoft, border = C.badSoft
-            )
-        }
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        Hero(item, speed, history, onBack, onCopy = { copyLink(context, item.url) }, onDelete = onDelete)
 
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (done) Finished(item) else Running(item, speed, history, torrent)
+            if (done) Finished(item) else Running(item, history, torrent)
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -132,82 +138,189 @@ fun DetailScreen(
     }
 }
 
+/** Round glass button on the gradient, the same as the buttons in the Downloads header. */
 @Composable
-private fun Running(item: Download, speed: Long, history: List<Long>, torrent: TorrentStats?) {
+private fun HeroBtn(icon: ImageVector, label: String, modifier: Modifier = Modifier, iconSize: androidx.compose.ui.unit.Dp = 20.dp, onClick: () -> Unit) {
+    IconBtn(
+        icon, label, onClick, modifier,
+        tint = C.onHero, color = C.onHero.copy(alpha = 0.22f), border = Color.Transparent,
+        size = 40.dp, iconSize = iconSize
+    )
+}
+
+@Composable
+private fun HeroPill(text: String) {
+    Box(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(C.onHero.copy(alpha = 0.2f))
+            .padding(horizontal = 11.dp, vertical = 5.dp)
+    ) { Txt(text, size = 12, weight = FontWeight.Bold, color = C.onHero, mono = true) }
+}
+
+/** Gradient header like the Downloads page: bar, file, big number with the graph, progress and three chips. */
+@Composable
+private fun Hero(
+    item: Download,
+    speed: Long,
+    history: List<Long>,
+    onBack: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val on = C.onHero
+    val done = item.status == Status.DONE
+    val active = item.status == Status.ACTIVE
+    val isTorrent = item.kind == DownloadType.TORRENT
+    val kind = fileKind(item.fileName)
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(C.heroBrush)
+            .statusBarsPadding()
+    ) {
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
+            HeroBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", Modifier.align(Alignment.CenterStart), 24.dp, onBack)
+            Txt("Details", Modifier.align(Alignment.Center), size = 17, weight = FontWeight.ExtraBold, color = on)
+            Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroBtn(Icons.Outlined.ContentCopy, "Copy link", onClick = onCopy)
+                HeroBtn(Icons.Outlined.Delete, "Delete", onClick = onDelete)
+            }
+        }
+
+        // The file.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(on.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                val label = if (isTorrent) "TOR" else item.fileName.substringAfterLast('.', "").uppercase().take(4)
+                if (label.isBlank()) Icon(Icons.Filled.Download, null, Modifier.size(22.dp), tint = on)
+                else Txt(label, size = 11, weight = FontWeight.ExtraBold, color = on)
+            }
+            Column(Modifier.weight(1f)) {
+                Txt(item.fileName, size = 15, weight = FontWeight.ExtraBold, color = on, lines = 2)
+                Txt("${kind.label} · ${host(item.url)}", size = 11, color = on.copy(alpha = 0.8f), mono = true, weight = FontWeight.Medium)
+            }
+            HeroPill(
+                when (item.status) {
+                    Status.ACTIVE -> "● LIVE"
+                    Status.QUEUED -> "QUEUED"
+                    Status.PAUSED -> "PAUSED"
+                    Status.FAILED -> "FAILED"
+                    else -> "DONE"
+                }
+            )
+        }
+
+        // Big number and graph.
+        val shown = if (done) formatBytes(item.total) else if (active && speed > 0) formatBytes(speed) else ""
+        val value = if (shown.isEmpty()) "0" else shown.substringBefore(' ')
+        val unit = when {
+            shown.isEmpty() -> "KB/s"
+            done -> shown.substringAfter(' ')
+            else -> shown.substringAfter(' ') + "/s"
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Txt(if (done) "DOWNLOADED" else "LIVE SPEED", size = 11, weight = FontWeight.ExtraBold, color = on.copy(alpha = 0.8f))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Txt(value, size = 40, weight = FontWeight.ExtraBold, color = on)
+                    Txt(
+                        unit, Modifier.padding(start = 6.dp, bottom = 7.dp),
+                        size = 14, weight = FontWeight.Bold, color = on.copy(alpha = 0.9f)
+                    )
+                }
+            }
+            if (!done) {
+                Spark(
+                    history, Modifier.width(120.dp).height(46.dp).semantics { contentDescription = "Speed over the last minute" },
+                    color = on, fillAlpha = 0.2f
+                )
+            }
+        }
+
+        // Progress and chips.
+        val fraction = overall(item).coerceIn(0f, 1f)
+        Box(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp).height(8.dp)
+                .clip(CircleShape).background(on.copy(alpha = 0.25f))
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape).background(on))
+        }
+        val left = if (active && speed > 0 && item.total > 0) formatTime((item.total - item.downloaded).coerceAtLeast(0L) / speed) else null
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (done) {
+                HeroPill("100%")
+                val avg = average(item)
+                if (avg > 0) HeroPill("avg ${formatBytes(avg)}/s")
+                if (item.activeMs >= 1000) HeroPill(formatTime(item.activeMs / 1000))
+            } else {
+                val total = if (item.total > 0) formatBytes(item.total) else "?"
+                HeroPill("${formatBytes(item.downloaded)} / $total")
+                if (item.total > 0) HeroPill("${item.downloaded * 100 / item.total}%")
+                HeroPill(if (left != null) "$left left" else "— left")
+            }
+        }
+    }
+}
+
+/** One fact in the strip under the header: small colour icon, value, caption. */
+@Composable
+private fun MiniStat(label: String, value: String, icon: ImageVector, tint: Color, soft: Color, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(28.dp).clip(RoundedCornerShape(10.dp)).background(soft), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        }
+        Txt(value, size = 14, weight = FontWeight.Bold, mono = true, align = TextAlign.Center)
+        Caption(label)
+    }
+}
+
+@Composable
+private fun StatStrip(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().card(20.dp).padding(horizontal = 6.dp, vertical = 12.dp), content = content)
+}
+
+@Composable
+private fun Running(item: Download, history: List<Long>, torrent: TorrentStats?) {
     val context = LocalContext.current
     val active = item.status == Status.ACTIVE
     val isTorrent = item.kind == DownloadType.TORRENT
     val segments = Segment.decode(item.segments)
     val parts = segmentParts(item)
     val peak = maxOf(item.peak, history.maxOrNull() ?: 0L)
-    val kind = fileKind(item.fileName)
-    val barColor = when (item.status) {
-        Status.PAUSED -> C.warn
-        Status.FAILED -> C.bad
-        else -> if (isTorrent) C.vio else C.blue
-    }
-
-    // File card: icon, name, a thick bar and the sizes.
-    Column(Modifier.fillMaxWidth().card(22.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isTorrent) Tile(MagnetIcon, C.vio, C.vioSoft, size = 46.dp)
-            else Tile(Icons.Filled.Download, C.blue, C.blueSoft, size = 46.dp)
-            Column(Modifier.weight(1f)) {
-                Txt(item.fileName, size = 16, weight = FontWeight.ExtraBold, lines = 2)
-                Txt("${kind.label} · ${host(item.url)}", size = 11, color = C.sub, mono = true, weight = FontWeight.Medium)
-            }
-            when (item.status) {
-                Status.ACTIVE -> Tag("● LIVE", C.blue, C.blueSoft)
-                Status.QUEUED -> Tag("QUEUED", C.orange, C.orangeSoft)
-                Status.PAUSED -> Tag("PAUSED", C.warn, C.warnSoft)
-                else -> Tag("FAILED", C.bad, C.badSoft)
-            }
-        }
-        SegBar(listOf(overall(item)), barColor, 8.dp)
-        val total = if (item.total > 0) formatBytes(item.total) else "?"
-        val percent = if (item.total > 0) " · ${item.downloaded * 100 / item.total}%" else ""
-        Txt("${formatBytes(item.downloaded)} / $total$percent", size = 12, color = C.sub, mono = true, weight = FontWeight.Medium)
-    }
-
-    val left = if (active && speed > 0 && item.total > 0) formatTime((item.total - item.downloaded) / speed) else "—"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("Speed", if (active) speedText(speed) else "—", Icons.Outlined.FlashOn, C.warn, C.warnSoft, Modifier.weight(1f))
-        StatTile("Left", left, Icons.Outlined.Schedule, C.orange, C.orangeSoft, Modifier.weight(1f))
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (isTorrent) {
-            val live = torrent.takeIf { active }
-            val peers = if (live != null) (live.seeds + live.leechers).toString() else "—"
-            StatTile("Peers", peers, Icons.Outlined.People, C.cyan, C.cyanSoft, Modifier.weight(1f))
-        } else {
-            StatTile("Peak", speedText(peak), Icons.Outlined.Speed, C.cyan, C.cyanSoft, Modifier.weight(1f))
-        }
-        StatTile(
-            "Threads", if (segments.isEmpty()) "—" else "${segments.size}",
-            Icons.Outlined.Layers, C.vio, C.vioSoft, Modifier.weight(1f)
-        )
-    }
-
-    // Last minute of speed.
-    Column(Modifier.fillMaxWidth().card(22.dp).padding(14.dp)) {
-        Spark(
-            history,
-            Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = "Speed over the last minute" },
-            color = C.blue, fillAlpha = 0.22f
-        )
-    }
-
-    if (segments.isNotEmpty()) ThreadTiles(parts)
 
     if (item.status == Status.FAILED) {
         Notice(Icons.Outlined.ErrorOutline, item.error ?: "Download failed", C.bad, C.badSoft)
     }
 
-    if (item.kind == DownloadType.TORRENT) {
+    StatStrip {
+        if (isTorrent) {
+            val live = torrent.takeIf { active }
+            val peers = if (live != null) (live.seeds + live.leechers).toString() else "—"
+            MiniStat("Peers", peers, Icons.Outlined.People, C.cyan, C.cyanSoft, Modifier.weight(1f))
+        } else {
+            MiniStat("Peak", speedText(peak), Icons.Outlined.FlashOn, C.warn, C.warnSoft, Modifier.weight(1f))
+        }
+        val avg = average(item)
+        MiniStat("Average", speedText(avg), Icons.Outlined.Speed, C.blue, C.blueSoft, Modifier.weight(1f))
+        MiniStat(
+            "Elapsed", if (item.activeMs >= 1000) formatTime(item.activeMs / 1000) else "—",
+            Icons.Outlined.Timer, C.vio, C.vioSoft, Modifier.weight(1f)
+        )
+    }
+
+    if (segments.isNotEmpty()) ThreadsCard(parts)
+
+    if (isTorrent) {
         val live = torrent.takeIf { active }
-        Column(Modifier.fillMaxWidth().card().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.fillMaxWidth().card(20.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Txt("Peers", size = 11, weight = FontWeight.ExtraBold)
+                Caption("Swarm")
                 Txt(if (live != null) torrentStateLabel(live.state) else "not running", size = 11, color = C.sub, mono = true)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,9 +328,7 @@ private fun Running(item: Download, speed: Long, history: List<Long>, torrent: T
                 Stat("Leechers", swarmText(live?.leechers, live?.swarmLeechers), Modifier.weight(1f))
                 Stat("Upload", speedText(live?.upload ?: 0L), Modifier.weight(1f))
             }
-            Txt(
-                "connected (in swarm)", Modifier.padding(top = 4.dp), size = 10, color = C.sub, mono = true
-            )
+            Txt("connected (in swarm)", Modifier.padding(top = 4.dp), size = 10, color = C.sub, mono = true)
             if (live != null && live.trackers.isNotEmpty()) {
                 Txt("Trackers", Modifier.padding(top = 8.dp, bottom = 2.dp), size = 11, weight = FontWeight.ExtraBold)
                 live.trackers.take(5).forEach { Txt(host(it), size = 11, color = C.sub, mono = true) }
@@ -226,63 +337,50 @@ private fun Running(item: Download, speed: Long, history: List<Long>, torrent: T
         }
     }
 
-    val torrent = item.kind == DownloadType.TORRENT
     val resume = when {
-        torrent -> "Supported"
+        isTorrent -> "Supported"
         segments.isEmpty() -> "Not checked yet"
         item.resumable -> "Supported"
         else -> "Not supported"
     }
     InfoCard(
         listOf(
-            "File name" to item.fileName,
             "Source" to host(item.url),
             "Type" to typeName(item.fileName),
             "Added" to formatWhen(item.createdAt),
             "Saved to" to savedTo(context, item),
             "Resume" to resume
-        ) + if (torrent) listOf("Files" to item.files.split(',').count { it.isNotBlank() }.toString()) else emptyList(),
-        highlight = if (segments.isEmpty() && !torrent) emptyMap() else mapOf("Resume" to if (item.resumable) C.ok else C.warn)
+        ) + if (isTorrent) listOf("Files" to item.files.split(',').count { it.isNotBlank() }.toString()) else emptyList(),
+        highlight = if (segments.isEmpty() && !isTorrent) emptyMap() else mapOf("Resume" to if (item.resumable) C.ok else C.warn)
     )
-}
-
-@Composable
-private fun ThreadRow(number: Int, part: Float) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Txt(String.format(Locale.US, "%02d", number), Modifier.width(18.dp), size = 10, color = C.sub, mono = true)
-        SegBar(listOf(part), if (part >= 1f) C.ok else C.acc, 5.dp, Modifier.weight(1f))
-        Txt("${(part.coerceIn(0f, 1f) * 100).toInt()}%", Modifier.width(32.dp), size = 10, mono = true, weight = FontWeight.Bold, align = TextAlign.End)
-    }
 }
 
 @Composable
 private fun Finished(item: Download) {
     val context = LocalContext.current
-    Column(
-        Modifier.fillMaxWidth().card().padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Tile(Icons.Filled.Check, C.ok, C.okSoft, size = 64.dp)
-        Txt("Download complete", size = 18, weight = FontWeight.ExtraBold)
-        val average = average(item)
-        val summary = formatBytes(item.total) + if (average > 0) " · average ${formatBytes(average)}/s" else ""
-        Txt(summary, size = 12, color = C.sub, mono = true)
-        SegBar(listOf(1f), C.ok, 6.dp, Modifier.padding(top = 6.dp))
-    }
     val threads = Segment.decode(item.segments).size
+    val avg = average(item)
+
+    StatStrip {
+        MiniStat("Average", speedText(avg), Icons.Outlined.Speed, C.blue, C.blueSoft, Modifier.weight(1f))
+        MiniStat(
+            "Time", if (item.activeMs >= 1000) formatTime(item.activeMs / 1000) else "—",
+            Icons.Outlined.Timer, C.vio, C.vioSoft, Modifier.weight(1f)
+        )
+        MiniStat(
+            "Threads", if (threads > 0) "$threads" else "—",
+            Icons.Outlined.Layers, C.ok, C.okSoft, Modifier.weight(1f)
+        )
+    }
     InfoCard(
         buildList {
-            add("File name" to item.fileName)
             add("Type" to typeName(item.fileName))
             add("Size" to String.format(Locale.US, "%,d bytes", item.total))
             add("Source" to host(item.url))
             add("Link" to item.url)
             add("Added" to formatWhen(item.createdAt))
             if (item.finishedAt > 0) add("Finished" to formatWhen(item.finishedAt))
-            if (item.activeMs >= 1000) add("Time taken" to formatTime(item.activeMs / 1000))
             add("Saved to" to savedTo(context, item))
-            if (threads > 0) add("Threads" to "$threads")
             add("Resume" to if (item.resumable) "Supported" else "Not supported")
         },
         highlight = mapOf("Resume" to if (item.resumable) C.ok else C.warn)

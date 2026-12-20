@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Description
@@ -543,24 +545,42 @@ fun StatTile(
 @Composable
 fun threadColors(): List<Color> = listOf(C.blue, C.vio, C.ok, C.warn, C.orange, C.bad, C.cyan, C.pink)
 
-/** Small tiles that fill from the bottom, one for each thread. */
+/** Threads as small square boxes, one each: the colour rises from the bottom, and a finished one shows a tick. */
 @Composable
-fun ThreadTiles(parts: List<Float>, modifier: Modifier = Modifier) {
+fun ThreadsCard(parts: List<Float>, modifier: Modifier = Modifier) {
+    if (parts.isEmpty()) return
     val colors = threadColors()
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val average = (parts.map { it.coerceIn(0f, 1f) }.average() * 100).toInt()
+    Column(
+        modifier.fillMaxWidth().card(18.dp).padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { contentDescription = "${parts.size} threads, average $average percent" },
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Caption("Threads", Modifier.weight(1f))
+            Txt("${parts.size} active · avg $average%", size = 11, color = C.sub, mono = true)
+        }
         parts.indices.chunked(8).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { i ->
                     val part = parts[i].coerceIn(0f, 1f)
+                    val color = colors[i % colors.size]
                     Box(
-                        Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp)).background(C.surf2)
+                        Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                            .background(color.copy(alpha = if (C.dark) 0.18f else 0.12f))
                             .semantics { contentDescription = "Thread ${i + 1}, ${(part * 100).toInt()} percent" },
                         contentAlignment = Alignment.BottomCenter
                     ) {
-                        Box(Modifier.fillMaxWidth().fillMaxHeight(part).background(colors[i % colors.size]))
+                        if (part > 0f) {
+                            Box(
+                                Modifier.fillMaxWidth().fillMaxHeight(part.coerceAtLeast(0.1f))
+                                    .background(Brush.verticalGradient(listOf(lerp(color, Color.White, 0.3f), color)))
+                            )
+                        }
+                        if (part >= 1f) Icon(Icons.Filled.Check, null, Modifier.size(14.dp).align(Alignment.Center), tint = Color.White)
                     }
                 }
-                // Keep widths equal when the last row is short.
+                // Keep the boxes the same size when the last row is short.
                 repeat(8 - row.size) { Box(Modifier.weight(1f)) }
             }
         }

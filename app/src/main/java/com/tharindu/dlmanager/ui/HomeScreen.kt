@@ -1,6 +1,9 @@
 package com.tharindu.dlmanager.ui
 
 import com.tharindu.dlmanager.download.GoogleDrive
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Description
@@ -339,7 +342,7 @@ fun HomeScreen(
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val onGradient = tab == Tab.DOWNLOADS && detail == null
+        val onGradient = tab == Tab.DOWNLOADS || detail != null
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !C.dark && !onGradient
     }
 
@@ -968,49 +971,44 @@ private fun Empty(modifier: Modifier, onPaste: () -> Unit, onBrowse: () -> Unit)
     }
 }
 
-/** The dock: a floating pill, one page each, and the add button rising out of the middle. */
+/** The dock: a floating pill. Four pages, with the add button sitting in the exact middle of the pill. */
 @Composable
 fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAdd: (() -> Unit)? = null) {
-    val shape = RoundedCornerShape(34.dp)
-    val glow = C.acc.copy(alpha = 0.35f)
+    val shape = RoundedCornerShape(32.dp)
+    val glow = C.acc.copy(alpha = 0.30f)
     Column(Modifier.fillMaxWidth().background(C.bg)) {
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(tween(240)) + fadeIn(tween(240)),
             exit = shrinkVertically(tween(240)) + fadeOut(tween(160))
         ) {
-            // The space above the pill holds the add button, which rises out of it.
-            Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = if (onAdd != null) 26.dp else 6.dp, bottom = 10.dp)) {
-                // The pill is drawn on its own layer, so its outline can never cross the add button above it.
-                Box(
-                    Modifier.fillMaxWidth().height(68.dp)
-                        .shadow(10.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
-                        .background(C.surf, shape)
-                        .then(if (C.dark) Modifier.border(1.dp, C.line, shape) else Modifier)
-                )
-                Row(
-                    Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NavItem(Icons.Filled.Download, "Files", current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
-                    NavItem(Icons.Outlined.Language, "Browser", current == Tab.BROWSER, Modifier.weight(1f)) { onSelect(Tab.BROWSER) }
-                    if (onAdd != null) {
-                        Box(Modifier.width(72.dp).height(68.dp), contentAlignment = Alignment.Center) {
-                            val pink = C.pink.copy(alpha = 0.5f)
-                            Box(
-                                Modifier.size(58.dp).offset(y = (-22).dp)
-                                    .shadow(10.dp, CircleShape, ambientColor = pink, spotColor = pink)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(C.acc, C.pink)))
-                                    .border(4.dp, C.bg, CircleShape)
-                                    .clickable(role = Role.Button, onClickLabel = "Add download", onClick = onAdd),
-                                contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(26.dp), tint = C.onAcc) }
-                        }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)
+                    .height(66.dp)
+                    .shadow(10.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
+                    .background(C.surf, shape)
+                    .then(if (C.dark) Modifier.border(1.dp, C.line, shape) else Modifier)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavItem(Icons.Filled.Download, "Files", current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
+                NavItem(Icons.Outlined.Language, "Browser", current == Tab.BROWSER, Modifier.weight(1f)) { onSelect(Tab.BROWSER) }
+                if (onAdd != null) {
+                    // Same width on both sides of it, so it is always dead centre.
+                    Box(Modifier.width(76.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        val glowAdd = C.acc.copy(alpha = 0.45f)
+                        Box(
+                            Modifier.size(52.dp)
+                                .shadow(8.dp, RoundedCornerShape(19.dp), ambientColor = glowAdd, spotColor = glowAdd)
+                                .clip(RoundedCornerShape(19.dp))
+                                .background(Brush.linearGradient(listOf(C.acc, C.pink)))
+                                .clickable(role = Role.Button, onClickLabel = "Add download", onClick = onAdd),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(28.dp), tint = C.onAcc) }
                     }
-                    NavItem(Icons.Outlined.Schedule, "Schedule", current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
-                    NavItem(Icons.Outlined.Tune, "Settings", current == Tab.SETTINGS, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
                 }
+                NavItem(Icons.Outlined.Schedule, "Schedule", current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
+                NavItem(Icons.Outlined.Tune, "Settings", current == Tab.SETTINGS, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
             }
         }
         // Keeps the system gesture area clear whether or not the dock is open.
@@ -1018,16 +1016,25 @@ fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAd
     }
 }
 
+/** One dock page: the chosen one gets a soft capsule behind its icon and a bolder label. */
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val tint = if (selected) C.acc else C.sub
+    val tint by animateColorAsState(if (selected) C.acc else C.sub, tween(200), label = "navTint")
+    val capsule by animateColorAsState(if (selected) C.accSoft else Color.Transparent, tween(200), label = "navCapsule")
     Column(
-        modifier.height(60.dp).clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
+        modifier.fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                role = Role.Tab, onClick = onClick
+            )
+            .semantics { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = tint)
-        Txt(label, Modifier.padding(top = 2.dp), size = 10, weight = FontWeight.ExtraBold, color = tint)
+        Box(Modifier.width(54.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(capsule), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        }
+        Txt(label, Modifier.padding(top = 3.dp), size = 10, weight = if (selected) FontWeight.ExtraBold else FontWeight.Bold, color = tint)
     }
 }
 
