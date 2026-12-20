@@ -65,6 +65,21 @@ import com.tharindu.dlmanager.download.RateLimiter
 import com.tharindu.dlmanager.download.Storage
 import com.tharindu.dlmanager.update.Updater
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import java.util.Locale
 
 private fun speedLabel(kb: Int) = when {
@@ -274,12 +289,89 @@ private fun ThemePicker(prefs: Prefs) {
 /** Start and end of the window in which scheduled downloads run. */
 @Composable
 fun HoursSheet(start: Int, end: Int, onStart: (Int) -> Unit, onEnd: (Int) -> Unit, onDismiss: () -> Unit) {
+    val hours = (end - start + 24) % 24
     AppSheet("Active hours", onDismiss = onDismiss) {
         Txt("Scheduled downloads begin at the start and pause again at the end.", size = 12, color = C.sub, lines = 3)
-        Caption("Starts")
-        OptionGrid((0..23).filter { it != end }, start, 4, ::hourLabel, onStart)
-        Caption("Ends")
-        OptionGrid((0..23).filter { it != start }, end, 4, ::hourLabel, onEnd)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Caption("Starts") }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Caption("Ends") }
+        }
+        Box(Modifier.fillMaxWidth().height(WheelItem * 5)) {
+            // The band that marks the picked hour.
+            Box(Modifier.align(Alignment.Center).fillMaxWidth().height(WheelItem).panel(C.accSoft, C.acc, 14.dp))
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HourWheel(start, blocked = end, onPick = onStart, modifier = Modifier.weight(1f))
+                HourWheel(end, blocked = start, onPick = onEnd, modifier = Modifier.weight(1f))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().panel(C.surf2, C.surf2, 14.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(C.ok))
+            val unit = if (hours == 1) "hour" else "hours"
+            val note = if (end < start) " · overnight" else ""
+            Txt("Runs every day for $hours $unit$note", size = 13, weight = FontWeight.Medium, lines = 2)
+        }
+    }
+}
+
+private val WheelItem = 52.dp
+
+/** A snapping list of the 24 hours. The hour in the middle band is the picked one. */
+@Composable
+private fun HourWheel(value: Int, blocked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = value)
+    val fling = rememberSnapFlingBehavior(state)
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val itemPx = with(LocalDensity.current) { WheelItem.roundToPx() }
+    val latestValue by rememberUpdatedState(value)
+    val latestBlocked by rememberUpdatedState(blocked)
+    val latestPick by rememberUpdatedState(onPick)
+    // Two blank rows above and below let the first and last hour reach the middle.
+    val selected by remember {
+        derivedStateOf {
+            val i = state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > itemPx / 2) 1 else 0
+            i.coerceIn(0, 23)
+        }
+    }
+
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress }.filter { !it }.collect {
+            val picked = selected
+            // Start and end can't be the same hour, so spring back from it.
+            if (picked == latestBlocked) state.animateScrollToItem(latestValue)
+            else if (picked != latestValue) latestPick(picked)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { selected }.drop(1).collect { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    }
+
+    LazyColumn(modifier.fillMaxSize(), state = state, flingBehavior = fling) {
+        item { Spacer(Modifier.height(WheelItem)) }
+        item { Spacer(Modifier.height(WheelItem)) }
+        items(24) { hour ->
+            val gap = kotlin.math.abs(hour - selected)
+            Box(
+                Modifier.fillMaxWidth().height(WheelItem).clickable { scope.launch { state.animateScrollToItem(hour) } },
+                contentAlignment = Alignment.Center
+            ) {
+                Txt(
+                    hourLabel(hour), size = if (gap == 0) 26 else 20, weight = FontWeight.Bold, mono = true,
+                    color = when (gap) {
+                        0 -> C.acc
+                        1 -> C.sub
+                        else -> C.sub.copy(alpha = 0.45f)
+                    },
+                    align = TextAlign.Center
+                )
+            }
+        }
+        item { Spacer(Modifier.height(WheelItem)) }
+        item { Spacer(Modifier.height(WheelItem)) }
     }
 }
 
