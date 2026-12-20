@@ -54,6 +54,7 @@ import com.tharindu.dlmanager.download.formatBytes
 import com.tharindu.dlmanager.download.formatTime
 import com.tharindu.dlmanager.download.formatWhen
 import java.util.Locale
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding

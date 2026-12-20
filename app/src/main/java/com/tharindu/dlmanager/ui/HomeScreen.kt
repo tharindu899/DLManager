@@ -2,6 +2,10 @@ package com.tharindu.dlmanager.ui
 
 import com.tharindu.dlmanager.download.GoogleDrive
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
@@ -997,14 +1001,33 @@ fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAd
                     // Same width on both sides of it, so it is always dead centre.
                     Box(Modifier.width(76.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         val glowAdd = C.acc.copy(alpha = 0.45f)
+                        val addSource = remember { MutableInteractionSource() }
+                        val addPressed by addSource.collectIsPressedAsState()
+                        val addScale by animateFloatAsState(
+                            if (addPressed) 0.88f else 1f,
+                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "addScale"
+                        )
+                        val addTurn by animateFloatAsState(
+                            if (addPressed) 90f else 0f,
+                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "addTurn"
+                        )
                         Box(
                             Modifier.size(52.dp)
+                                .graphicsLayer { scaleX = addScale; scaleY = addScale }
                                 .shadow(8.dp, RoundedCornerShape(19.dp), ambientColor = glowAdd, spotColor = glowAdd)
                                 .clip(RoundedCornerShape(19.dp))
                                 .background(Brush.linearGradient(listOf(C.acc, C.pink)))
-                                .clickable(role = Role.Button, onClickLabel = "Add download", onClick = onAdd),
+                                .clickable(
+                                    interactionSource = addSource, indication = null,
+                                    role = Role.Button, onClickLabel = "Add download", onClick = onAdd
+                                ),
                             contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(28.dp), tint = C.onAcc) }
+                        ) {
+                            Icon(
+                                Icons.Filled.Add, "Add download",
+                                Modifier.size(28.dp).graphicsLayer { rotationZ = addTurn }, tint = C.onAcc
+                            )
+                        }
                     }
                 }
                 NavItem(Icons.Outlined.Schedule, "Schedule", current == Tab.SCHEDULE, Modifier.weight(1f)) { onSelect(Tab.SCHEDULE) }
@@ -1016,25 +1039,43 @@ fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAd
     }
 }
 
-/** One dock page: the chosen one gets a soft capsule behind its icon and a bolder label. */
+/** One dock page. Choosing it makes the capsule spring open behind the icon, and the icon pops up with a small bounce. */
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val tint by animateColorAsState(if (selected) C.acc else C.sub, tween(200), label = "navTint")
-    val capsule by animateColorAsState(if (selected) C.accSoft else Color.Transparent, tween(200), label = "navCapsule")
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val tint by animateColorAsState(if (selected) C.acc else C.sub, tween(220), label = "navTint")
+    val bounce = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+    val capsuleWidth by animateDpAsState(
+        if (selected) 54.dp else 18.dp,
+        spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "navCapsule"
+    )
+    val capsuleAlpha by animateFloatAsState(if (selected) 1f else 0f, tween(200), label = "navCapsuleAlpha")
+    val lift by animateFloatAsState(if (selected) -1.5f else 0f, bounce, label = "navLift")
+    val scale by animateFloatAsState(if (pressed) 0.82f else if (selected) 1.12f else 1f, bounce, label = "navScale")
+    val labelScale by animateFloatAsState(if (selected) 1.04f else 1f, bounce, label = "navLabel")
     Column(
         modifier.fillMaxHeight()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null,
-                role = Role.Tab, onClick = onClick
-            )
+            .clickable(interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(Modifier.width(54.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(capsule), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        Box(Modifier.width(58.dp).height(30.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.width(capsuleWidth).height(30.dp).clip(RoundedCornerShape(15.dp))
+                    .background(C.accSoft.copy(alpha = capsuleAlpha))
+            )
+            Icon(
+                icon, null,
+                Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale; translationY = lift.dp.toPx() },
+                tint = tint
+            )
         }
-        Txt(label, Modifier.padding(top = 3.dp), size = 10, weight = if (selected) FontWeight.ExtraBold else FontWeight.Bold, color = tint)
+        Txt(
+            label, Modifier.padding(top = 3.dp).graphicsLayer { scaleX = labelScale; scaleY = labelScale },
+            size = 10, weight = if (selected) FontWeight.ExtraBold else FontWeight.Bold, color = tint
+        )
     }
 }
 
