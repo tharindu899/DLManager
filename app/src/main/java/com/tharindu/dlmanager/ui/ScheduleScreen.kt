@@ -54,7 +54,7 @@ fun ScheduleScreen(
     var end by remember { mutableStateOf(prefs.endHour) }
     var hours by remember { mutableStateOf(false) }
     // Tapping a tile shows only that kind of download; tapping it again shows all.
-    var only by remember { mutableStateOf<Status?>(null) }
+    var only by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onClose)
     val waiting = items.filter { it.scheduled && it.status != Status.DONE }
     val shown = waiting.filter { only == null || it.status == only }
@@ -84,7 +84,7 @@ fun ScheduleScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "tiles") {
-                fun count(vararg s: Status) = waiting.count { it.status in s }
+                fun count(vararg s: String) = waiting.count { it.status in s }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile(
                         Icons.Outlined.Schedule, C.orange, C.orangeSoft, "${count(Status.QUEUED, Status.PAUSED)}", "Waiting",
