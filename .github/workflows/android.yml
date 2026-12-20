@@ -3,6 +3,7 @@ name: Android CI
 # Only builds when files that affect the app change (code, resources, Gradle config, this workflow).
 # Docs-only pushes (README.md, RELEASE_NOTES.md, licenses) do not trigger a build.
 # "Run workflow" (workflow_dispatch) still builds manually any time.
+# A green build on main starts the Release workflow by itself; no debug APK is kept.
 on:
   push:
     branches: [main]
@@ -23,6 +24,9 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,10 +43,6 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
+      # A compile check only: the debug APK is not kept. When this passes on main, Release runs.
+      - name: Build (debug check)
         run: gradle assembleDebug --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DLManager-debug-apk
-          path: app/build/outputs/apk/debug/*.apk

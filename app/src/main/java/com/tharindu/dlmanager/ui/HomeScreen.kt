@@ -981,12 +981,15 @@ fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAd
         ) {
             // The space above the pill holds the add button, which rises out of it.
             Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = if (onAdd != null) 26.dp else 6.dp, bottom = 10.dp)) {
-                Row(
+                // The pill is drawn on its own layer, so its outline can never cross the add button above it.
+                Box(
                     Modifier.fillMaxWidth().height(68.dp)
                         .shadow(10.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
                         .background(C.surf, shape)
                         .then(if (C.dark) Modifier.border(1.dp, C.line, shape) else Modifier)
-                        .padding(horizontal = 8.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NavItem(Icons.Filled.Download, "Files", current == Tab.DOWNLOADS, Modifier.weight(1f)) { onSelect(Tab.DOWNLOADS) }
@@ -997,9 +1000,9 @@ fun NavBar(current: Tab, onSelect: (Tab) -> Unit, expanded: Boolean = true, onAd
                             Box(
                                 Modifier.size(58.dp).offset(y = (-22).dp)
                                     .shadow(10.dp, CircleShape, ambientColor = pink, spotColor = pink)
-                                    .border(4.dp, C.bg, CircleShape)
                                     .clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(C.acc, C.pink)))
+                                    .border(4.dp, C.bg, CircleShape)
                                     .clickable(role = Role.Button, onClickLabel = "Add download", onClick = onAdd),
                                 contentAlignment = Alignment.Center
                             ) { Icon(Icons.Filled.Add, "Add download", Modifier.size(26.dp), tint = C.onAcc) }

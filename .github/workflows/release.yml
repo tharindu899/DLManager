@@ -10,6 +10,11 @@ run-name: Release (signed APK) ${{ inputs.version != '' && format('v{0}', inputs
 #   The in-app updater can only read a PUBLIC repo.
 
 on:
+  # Runs by itself when Android CI passes on a push to main (the debug build is the gate).
+  workflow_run:
+    workflows: ["Android CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -23,11 +28,18 @@ permissions:
   contents: write
   actions: read
 
+# One release at a time; a newer push waits instead of cancelling a release that is already running.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   RELEASES_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'tharindu899/DLManager-showcase' || github.repository }}
 
 jobs:
   version:
+    # By hand, or after a green Android CI run caused by a push (not a pull request or a manual CI run).
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -38,8 +50,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          CI_RUN: ${{ github.event.workflow_run.run_number }}
         run: |
-          N=$(gh api "repos/${{ github.repository }}/actions/workflows/android.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 0')
+          N="$CI_RUN"
+          if [ -z "$N" ]; then N=$(gh api "repos/${{ github.repository }}/actions/workflows/android.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 0'); fi
           if [ -z "$N" ] || [ "$N" = "0" ]; then N=${{ github.run_number }}; fi
           # run 1 -> 1.00.1, 10 -> 1.01.0, 26 -> 1.02.6, 100 -> 2.00.0, 110 -> 2.01.0
           MAJOR=$(( N / 100 + 1 )); MINOR=$(( (N % 100) / 10 )); PATCH=$(( N % 10 ))
@@ -56,7 +70,10 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     steps:
+      # After CI, build exactly the commit that CI tested.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Check secrets
         env:
